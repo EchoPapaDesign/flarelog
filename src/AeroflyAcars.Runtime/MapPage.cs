@@ -411,14 +411,6 @@ public static class MapPage
     </div>
     <hr>
     <div class="field">
-      <label>Flugaufzeichnung</label>
-      <label class="check"><input type="checkbox" id="setManualStart"> Aufzeichnung erst mit „Start“ beginnen</label>
-      <label class="check"><input type="checkbox" id="setAutoFinish"> Flug bei Block on automatisch beenden</label>
-      <div class="hint" style="word-break:normal">Mit „Start“ beginnt die Aufzeichnung erst, wenn du im Flight Log auf Start klickst – auch die
-        Begrüßung kommt dann erst. Ohne automatisches Beenden läuft der Flug nach Block on weiter, bis du auf „Beenden“ klickst.</div>
-    </div>
-    <hr>
-    <div class="field">
       <label>Kabinenansagen</label>
       <label class="check"><input type="checkbox" id="setCabin"> Ansagen in den Flugphasen abspielen</label>
       <div class="row" style="margin-top:10px;align-items:center"><span class="hint" style="margin:0;white-space:nowrap">Kabinenbesatzung</span>
@@ -431,8 +423,12 @@ public static class MapPage
         Alle Ansagen – das Standard-Pack und die 16 Kabinenbesatzungen aus aller Welt – hat AeRodri
         (<a href="https://www.youtube.com/@RealFlightOpsOfficial" target="_blank" rel="noopener">RealFlightOps</a>) für Flarelog
         aufgenommen und bearbeitet. Vielen Dank!</div>
-      <div class="hint">Alle Ansagen liegen als WAV-Dateien in diesem Ordner. Eine Datei durch eine eigene mit genau
-        demselben Namen ersetzen – „Standard wiederherstellen“ holt die Originale zurück.</div>
+      <div class="row" style="margin-top:10px;align-items:center"><span class="hint" style="margin:0;white-space:nowrap">Lautstärke</span>
+        <input type="range" id="setCabinVol" min="0" max="100" step="5" style="flex:1"><span class="hint" id="setCabinVolVal" style="margin:0;min-width:40px;text-align:right"></span></div>
+      <div class="hint" style="word-break:normal">Woher die Ansagen kommen: Mit „Standard“ liest Flarelog die sieben WAV-Dateien direkt im
+        Sound-Ordner – dort kannst du einzelne Dateien durch eigene mit genau demselben Namen ersetzen; „Standard
+        wiederherstellen“ holt die Originale zurück. Eine Kabinenbesatzung wird nach Sounds/Packs/&lt;Name&gt; geladen und
+        hat dann Vorrang; die Dateien im Sound-Ordner bleiben unverändert. Flarelog legt alles nur in Dokumente/Flarelog ab.</div>
       <div class="hint" id="setSoundFolder"></div>
     </div>
     <hr>
@@ -440,6 +436,14 @@ public static class MapPage
       <label>Landeansage</label>
       <label class="check"><input type="checkbox" id="setVoice"> „Touchdown with minus … feet per minute“ ansagen</label>
       <div class="row" style="margin-top:10px"><button class="btn" id="btnVoiceTest">Stimme testen</button></div>
+    </div>
+    <hr>
+    <div class="field">
+      <label>Flugaufzeichnung</label>
+      <label class="check"><input type="checkbox" id="setManualStart"> Aufzeichnung erst mit „Start“ beginnen</label>
+      <label class="check"><input type="checkbox" id="setAutoFinish"> Flug bei Block on automatisch beenden</label>
+      <div class="hint" style="word-break:normal">Mit „Start“ beginnt die Aufzeichnung erst, wenn du im Flight Log auf Start klickst – auch die
+        Begrüßung kommt dann erst. Ohne automatisches Beenden läuft der Flug nach Block on weiter, bis du auf „Beenden“ klickst.</div>
     </div>
     <hr>
     <div class="field">
@@ -568,6 +572,7 @@ public static class MapPage
     </div>
     <div class="field">
       <div class="row"><input type="text" id="lbFilter" placeholder="Suchen: ICAO, Flugnummer, Flugzeug" autocomplete="off" spellcheck="false"></div>
+      <div class="hint" id="lbCount"></div>
     </div>
     <div id="lbRows" class="bookings"></div>
     <div class="hint" style="margin-top:14px;word-break:normal">Das Logbuch zeigt alle Flugberichte aus dem Berichtsordner – ganz ohne Airline oder Konto.
@@ -684,6 +689,9 @@ const EN = {
 "Durchstarten": "Go-arounds",
 "Hinweise": "Notes",
 "Flug löschen": "Delete flight",
+"{0} von {1} Flügen": "{0} of {1} flights",
+"Lautstärke": "Volume",
+"Woher die Ansagen kommen: Mit „Standard“ liest Flarelog die sieben WAV-Dateien direkt im Sound-Ordner – dort kannst du einzelne Dateien durch eigene mit genau demselben Namen ersetzen; „Standard wiederherstellen“ holt die Originale zurück. Eine Kabinenbesatzung wird nach Sounds/Packs/<Name> geladen und hat dann Vorrang; die Dateien im Sound-Ordner bleiben unverändert. Flarelog legt alles nur in Dokumente/Flarelog ab.": "Where the announcements come from: with “Default”, Flarelog reads the seven WAV files directly in the sound folder – you can replace single files there with your own of exactly the same name; “Restore defaults” brings back the originals. A cabin crew is downloaded to Sounds/Packs/<name> and then takes priority; the files in the sound folder stay unchanged. Flarelog keeps everything inside Documents/Flarelog only.",
 "Kabinenbesatzung": "Cabin crew",
 "Standard (AeRodri 1.1)": "Default (AeRodri 1.1)",
 "herunterladen": "download",
@@ -957,6 +965,8 @@ function openSettings() {
     $('setCabin').checked = st.cabin;
     loadPacks();
     $('setManualStart').checked = st.manualStart;
+    $('setCabinVol').value = st.cabinVolume ?? 100;
+    $('setCabinVolVal').textContent = ($('setCabinVol').value) + ' %';
     $('setAutoFinish').checked = st.autoFinish;
     $('setSoundFolder').textContent = st.soundFolder;
     $('setFolder').textContent = '';
@@ -1059,8 +1069,9 @@ $('setPack').onchange = async () => {
   const res = await post('/api/soundpack', { id });
   $('setPack').disabled = false;
   await loadPacks();
-  if (res.ok && id) post('/api/cabin-test');
 };
+$('setCabinVol').oninput = () => { $('setCabinVolVal').textContent = $('setCabinVol').value + ' %'; };
+$('setCabinVol').onchange = () => post('/api/settings', { cabinVolume: Number($('setCabinVol').value) });
 $('setSbAuto').onchange = () => post('/api/settings', { loadSimBriefOnStart: $('setSbAuto').checked });
 $('setSb').onchange = () => post('/api/settings', { simBriefUser: $('setSb').value });
 $('btnSbLoad').onclick = async () => {
@@ -1479,6 +1490,7 @@ function renderLogbook() {
     box.innerHTML = '<div class="hint">' + t('Noch keine Flüge. Nach jedem Flug erscheint er hier von selbst.') + '</div>';
     return;
   }
+  $('lbCount').textContent = q ? t('{0} von {1} Flügen', list.length, lbEntries.length) : '';
   if (list.length === 0) { box.innerHTML = '<div class="hint">' + t('Kein Flug passt zur Suche.') + '</div>'; return; }
   list.forEach(e => {
     const el = document.createElement('div'); el.className = 'booking';
@@ -1595,7 +1607,8 @@ $('navLogbook').onclick = openLogbook;
 $('btnLbClose').onclick = closeLogbook;
 $('btnLbClose2').onclick = closeLogbook;
 $('btnLbBack').onclick = () => { $('lbDetail').style.display = 'none'; $('lbList').style.display = 'block'; };
-$('lbFilter').oninput = renderLogbook;
+// input und keyup: manche Web-Ansichten (macOS) melden Eingaben verzögert oder nur eins von beiden.
+['input', 'keyup', 'change', 'search'].forEach(ev => $('lbFilter').addEventListener(ev, renderLogbook));
 $('btnLbDelete').onclick = async () => {
   if (!lbCurrent || !(await ask(t('Diesen Flug endgültig löschen? Der Bericht wird aus dem Berichtsordner entfernt.'), t('Löschen'), true))) return;
   const res = await api('/api/logbook/delete', { id: lbCurrent });

@@ -117,6 +117,9 @@ public sealed class CabinAnnouncer : IDisposable
         StopCurrent();
     }
 
+    /// <summary>Lautstärke der Ansagen, 0–1 (gilt ab der nächsten Ansage).</summary>
+    public static double Volume { get; set; } = 1.0;
+
     /// <summary>Gewählte Zusatz-Besatzung (Ordnername unter Sounds/Packs) oder null für das Standard-Pack.</summary>
     public static string? ActivePack { get; set; }
 
@@ -177,6 +180,8 @@ public sealed class CabinAnnouncer : IDisposable
     private void PlayMac(string path)
     {
         var psi = new ProcessStartInfo("/usr/bin/afplay") { UseShellExecute = false };
+        psi.ArgumentList.Add("-v");
+        psi.ArgumentList.Add(Math.Clamp(Volume, 0, 1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
         psi.ArgumentList.Add(path);
         using var p = Process.Start(psi);
         if (p is null) return;
@@ -190,7 +195,18 @@ public sealed class CabinAnnouncer : IDisposable
     [DllImport("winmm.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool PlaySound(string? pszSound, IntPtr hmod, uint fdwSound);
 
-    private static void PlayWindows(string path) => PlaySound(path, IntPtr.Zero, SndSync | SndFilename | SndNoDefault);
+    [DllImport("winmm.dll")]
+    private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);
+
+    private static void PlayWindows(string path)
+    {
+        // Lautstärke nur für Flarelog (eigener Regler im Windows-Lautstärkemixer), links und rechts gleich.
+        uint v = (uint)Math.Round(Math.Clamp(Volume, 0, 1) * 0xFFFF);
+        try { waveOutSetVolume(IntPtr.Zero, v | (v << 16)); } catch (Exception) { /* dann eben Systemlautstärke */ }
+        PlaySound(path, IntPtr.Zero, SndSync | SndFilename | SndNoDefault);
+        // Danach wieder voll – die Landeansage (Sprachausgabe) läuft im selben Programm.
+        try { waveOutSetVolume(IntPtr.Zero, 0xFFFFFFFF); } catch (Exception) { }
+    }
 
     private void StopCurrent()
     {

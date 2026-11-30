@@ -91,7 +91,7 @@ public static class FlightReportBuilder
 
             LandingRateFpm = tracker.LandingRateFpm,
             LandingRating = tracker.LandingRateFpm is { } rate ? RateLanding(rate) : null,
-            TouchdownGroundSpeedKt = tdSample?.GroundSpeedKt,
+            TouchdownGroundSpeedKt = tracker.TouchdownGroundSpeedKt,
             TouchdownPitchDeg = tdSample?.PitchDeg,
             TouchdownDistanceToDestinationNm = touchdownToDest,
             GoArounds = tracker.GoArounds,

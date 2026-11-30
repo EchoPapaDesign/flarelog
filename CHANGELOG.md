@@ -1,5 +1,27 @@
 # Änderungen
 
+## 0.9.0-beta.9 – Fehlerbehebungen aus dem beta.8-Testbericht
+
+- **Nach der Landung keine erfundenen Phasen mehr:** Langsames Abrollen mit schwankender Geschwindigkeit
+  (48 → 43 → 42 kt) galt als „Neuer Startlauf“ und danach als „Startabbruch“ – die Phase blieb TAXI OUT, Block on,
+  Ansage nach der Landung und automatisches Beenden kamen nie. Ein neuer Start zählt jetzt erst bei deutlichem
+  Beschleunigen (mindestens 15 kt schneller als nach dem Ausrollen).
+- **Kein Datenverlust beim Start per Knopf:** Nach „Start“ gilt der Flug sofort als laufend – auch am Gate, auch
+  nach „Neuer Flug“ und nach einem Neustart von Flarelog. Beim Schließen wird gefragt, der Bericht wird gespeichert,
+  und „Beenden“ steht im Flight Log bereit.
+- **Mac: Fenstergröße fest begrenzt** auf 1150 × 700 bis 1440 × 900 Punkte, Start mit 1200 × 750. Der grüne Knopf
+  schaltet nicht mehr in den Vollbildmodus (dort galten die Grenzen nicht), sondern vergrößert nur bis zum Höchstmaß.
+- **Abheben richtig erkannt:** Auf ansteigenden Bahnen (LPPR 17) galt der Startlauf als Abheben. Jetzt zählt
+  Abheben erst mit deutlichem Steigen; Geschwindigkeit und Pitch stammen aus dem Moment des Abhebens.
+- **Groundspeed beim Aufsetzen** aus dem Moment des Kontakts, nicht aus dem schon abgebremsten Messpunkt danach
+- **Endanflug** mit Höhe über dem Platz („3.000 ft über Platz“) statt über dem Meer
+- **Zeitraffer:** keine falsche Meldung „1,5ד mehr bei normaler Zeit (über 10 s gemittelt, erst ab knapp 2×)
+- **Pause** wird schneller erkannt (2 statt 3 s); die Uhrzeit im Flight Log war schon vorher die der Pause
+- **Kabinenansagen:** Lautstärkeregler; „Ansage testen“ spielt die kurze Pushback-Ansage; die Auswahl einer
+  Kabinenbesatzung spielt nichts mehr ab, sondern bestätigt nur; erklärt, woher die Ansagen gelesen werden
+- **Logbuch-Suche** reagiert zuverlässig und zeigt „x von y Flügen“
+- Einstellungen: „Flugaufzeichnung“ steht jetzt nach der Landeansage
+
 ## 0.9.0-beta.8 – Logbuch, AeRodris offene Punkte, Berichtsordner, Fensterposition
 
 - **16 neue Kabinenbesatzungen von AeRodri (RealFlightOps):** Australia, Canada, Hong Kong, India, Ireland, Japan,
