@@ -1213,6 +1213,75 @@ t.Test("Kabinenbesatzungen: Namen und Entpacken eines Packs (auch aus Unterordne
     }
 });
 
+t.Test("Nach der Landung: langsames Abrollen mit schwankender Geschwindigkeit ist kein neuer Start (LPPT, beta.8)", () =>
+{
+    // Nachgestellt nach AeRodris Flug LPPR–LPPT: Aufsetzen mit 125 kt, Ausrollen auf ~40 kt, dabei 48 → 43 → 42 kt.
+    // Früher: „Neuer Startlauf“, danach „Startabbruch“, Phase blieb TAXI OUT, kein Block on, keine Ansage.
+    const string rwyCsv = """
+"id","airport_ref","airport_ident","length_ft","width_ft","surface","lighted","closed","le_ident","le_latitude_deg","le_longitude_deg","le_elevation_ft","le_heading_degT","le_displaced_threshold_ft","he_ident","he_latitude_deg","he_longitude_deg","he_elevation_ft","he_heading_degT","he_displaced_threshold_ft"
+1,1,"XLPT",10500,150,"ASP",1,0,"36",32.860,-97.0,360,0,,"18",32.889,-97.0,360,180,
+""";
+    var runways = RunwayDatabase.ParseCsv(new StringReader(rwyCsv));
+    var apt = new Airport("XLPT", "Testplatz", "large_airport", 32.875, -97.0, 360, null, "XLPT");
+    var tracker = new FlightTracker(null, null, new AirportDatabase(new[] { apt }), runways);
+    var b = new SampleBuilder();
+    var start = new DateTimeOffset(2026, 11, 16, 20, 0, 0, TimeSpan.Zero);
+    double lat = 32.8256, lon = -97.0, alt = 1100, gs = 130;
+    int sec = 0;
+    bool onGround = false;
+    void Step(double vsFpm, double setGs, double dLon = 0)
+    {
+        gs = setGs;
+        lat += gs / 3600.0 / 60.0 * (dLon == 0 ? 1 : 0);
+        lon += dLon;
+        alt = onGround ? 360 : Math.Max(360, alt + vsFpm / 60.0);
+        var smp = b.Add(new GpsMessage("T", lon, lat, Math.Round(alt / Geo.FeetPerMeter, 1), 0, gs / Geo.KnotsPerMeterPerSecond),
+            start.AddSeconds(++sec));
+        if (smp is not null) tracker.Add(smp);
+    }
+    while (alt > 400) Step(-700, 130);
+    while (alt > 360) Step(-200, 128);
+    onGround = true;
+    foreach (var v in new double[] { 125, 120, 110, 100, 90, 80, 70, 60, 52, 48, 45, 43, 43, 42, 44, 42, 39, 41, 38, 35, 31, 30, 26, 24, 23, 20, 18, 16, 17, 18 })
+        Step(0, v);
+    for (int i = 0; i < 40; i++) Step(0, 15, dLon: 0.00008);      // Rollen zur Parkposition (neben der Bahn)
+    for (int i = 0; i < 45; i++) Step(0, 0);                         // steht an der Parkposition
+
+    var phases = tracker.Events.Where(e => e.PhaseChange).Select(e => e.Phase).ToList();
+    t.True(!phases.Contains(FlightPhase.TakeoffRoll), "kein erfundener Startlauf: " + string.Join(",", phases));
+    t.True(!phases.Contains(FlightPhase.TaxiOut), "kein Startabbruch");
+    t.Equal(FlightPhase.Arrived, tracker.Phase);
+});
+
+t.Test("Startlauf auf ansteigender Bahn: Abheben erst beim Steigen, mit Geschwindigkeit und Pitch beim Abheben", () =>
+{
+    // LPPR 17, beta.8: Die Höhe stieg im Startlauf um ~35 ft (100–150 fpm). Erkannt wurde „Abheben mit 109 kt,
+    // Pitch 1,1°“ – noch auf der Bahn. Rotation tatsächlich bei ~150 kt.
+    var tracker = new FlightTracker();
+    var b = new SampleBuilder();
+    var start = new DateTimeOffset(2026, 11, 16, 19, 30, 0, TimeSpan.Zero);
+    double lat = 41.2, alt = 146, gs = 0, pitch = 0;
+    int sec = 0;
+    void Step(double vsFpm)
+    {
+        lat += gs / 3600.0 / 60.0;
+        alt += vsFpm / 60.0;
+        var time = start.AddSeconds(++sec);
+        b.Add(new AttitudeMessage("T", 168, pitch, 0), time);
+        var smp = b.Add(new GpsMessage("T", -8.68, lat, Math.Round(alt / Geo.FeetPerMeter, 1), 168, gs / Geo.KnotsPerMeterPerSecond), time);
+        if (smp is not null) tracker.Add(smp);
+    }
+    for (int i = 0; i < 10; i++) Step(0);
+    for (int i = 0; i < 60; i++) { gs = Math.Min(15, gs + 3); Step(0); }      // Rollen
+    while (gs < 150) { gs += 6; Step(130); }                                   // Startlauf, Bahn steigt an
+    pitch = 8;
+    for (int i = 0; i < 20; i++) { gs += 2; Step(1500); }                      // Rotation und Steigflug
+    var liftoff = tracker.Events.FirstOrDefault(e => e.Phase == FlightPhase.Climb && e.PhaseChange);
+    t.True(liftoff is not null, "Abheben erkannt");
+    t.Range(tracker.LiftoffSpeedKt!.Value, 140, 175, "Geschwindigkeit beim Abheben");
+    t.True(liftoff!.Text.Contains("8"), "Pitch beim Abheben im Text: " + liftoff.Text);
+});
+
 t.Test("Anflug unterteilt: Initial approach bei FL100, Approach bei 5.000 ft über Platz", () =>
 {
     var tracker = new FlightTracker();

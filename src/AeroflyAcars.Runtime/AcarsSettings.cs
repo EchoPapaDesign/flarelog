@@ -27,6 +27,8 @@ public sealed class AcarsSettings
     public bool CabinAnnouncements { get; set; } = true;
     /// <summary>Gewählte Kabinenbesatzung (Zusatz-Soundpack von AeRodri) oder null für das Standard-Pack.</summary>
     public string? SoundPack { get; set; }
+    /// <summary>Lautstärke der Kabinenansagen in Prozent (0–100) – unabhängig von der Systemlautstärke, z. B. fürs Streamen.</summary>
+    public int CabinVolume { get; set; } = 100;
     /// <summary>Aufzeichnung erst mit dem Knopf „Start“ beginnen (sonst automatisch, sobald Aerofly Daten sendet).</summary>
     public bool ManualStart { get; set; }
     /// <summary>Flug bei Block on automatisch beenden und speichern (sonst erst mit „Beenden“).</summary>
@@ -45,7 +47,7 @@ public sealed class AcarsSettings
     /// <summary>Gespeicherte Fensterposition, wenn sie plausibel ist (sonst null → zentriert öffnen).</summary>
     [JsonIgnore]
     public (int X, int Y, int W, int H)? SavedWindow =>
-        WindowBounds is { Length: 4 } b && b[2] >= 600 && b[3] >= 400 && b[2] <= 1600 && b[3] <= 1000 ? (b[0], b[1], b[2], b[3]) : null;
+        WindowBounds is { Length: 4 } b && b[2] >= 600 && b[3] >= 400 && b[2] <= 20000 && b[3] <= 20000 ? (b[0], b[1], b[2], b[3]) : null;
 
     /// <summary>Adresse der phpVMS-Airline, z. B. https://www.meine-va.de</summary>
     public string? AirlineUrl { get; set; }

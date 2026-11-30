@@ -60,13 +60,16 @@ static void RunWindow(AcarsEngine engine, string url, Action<string> log)
     window = new PhotinoWindow()
         .SetTitle(Lang.T("Flarelog – ACARS für Aerofly FS 4", "Flarelog – ACARS for Aerofly FS 4"))
         .SetUseOsDefaultSize(false)
-        .SetSize(1200, 760)   // passt auf jedes MacBook (13" Air: 1280×832 Punkte) neben Menüleiste und Dock
-        .SetMinSize(1000, 640)
-        .SetMaxSize(1600, 1000);   // größer zerfällt das Layout (Testbericht AeRodri)
+        // Feste Grenzen nach AeRodris Testberichten: Start mit 1200 × 750 Punkten (passt auf jedes MacBook, 13" Air:
+        // 1280 × 832), verkleinern bis 1150 × 700, vergrößern bis 1440 × 900 – größer zerfällt die Anordnung.
+        .SetSize(MacWindow.DefaultWidth, MacWindow.DefaultHeight)
+        .SetMinSize(MacWindow.MinWidth, MacWindow.MinHeight)
+        .SetMaxSize(MacWindow.MaxWidth, MacWindow.MaxHeight);
     // Dort wieder öffnen, wo Flarelog zuletzt war (Wunsch ApfelFlieger); beim ersten Start mittig.
     var saved = engine.Settings.SavedWindow;
     if (saved is { } w)
-        window.SetUseOsDefaultLocation(false).SetLocation(new System.Drawing.Point(w.X, w.Y)).SetSize(w.W, w.H);
+        window.SetUseOsDefaultLocation(false).SetLocation(new System.Drawing.Point(w.X, w.Y))
+            .SetSize(Math.Clamp(w.W, MacWindow.MinWidth, MacWindow.MaxWidth), Math.Clamp(w.H, MacWindow.MinHeight, MacWindow.MaxHeight));
     else
         window.Center();
     window
@@ -96,6 +99,18 @@ static void RunWindow(AcarsEngine engine, string url, Action<string> log)
         {
             if (!MacQuitGuard.Install(MayQuit))
                 log("Rückfrage beim Beenden nicht verfügbar – ein laufender Flug wird beim Schließen gespeichert.");
+            // Grenzen noch einmal direkt am Fenster setzen und Vollbild (grüner Knopf) abschalten – im Vollbild galten
+            // sie nicht (beta.8: Fenster ließ sich trotz Höchstmaß beliebig groß ziehen).
+            try { MacWindow.Constrain(); }
+            catch (Exception ex) { log($"Fenstergrenzen nicht gesetzt: {ex.Message}"); }
+            try
+            {
+                var size = window.Size;
+                int cw = Math.Clamp(size.Width, MacWindow.MinWidth, MacWindow.MaxWidth);
+                int ch = Math.Clamp(size.Height, MacWindow.MinHeight, MacWindow.MaxHeight);
+                if (cw != size.Width || ch != size.Height) window.SetSize(cw, ch);
+            }
+            catch (Exception) { /* Größe nicht lesbar – bleibt wie sie ist */ }
             try { MacMenu.Arrange(); }
             catch (Exception ex) { log($"Menü nicht angepasst: {ex.Message}"); }
             // Gespeicherte Position liegt auf keinem Bildschirm mehr (z. B. zweiter Monitor abgesteckt): mittig öffnen.

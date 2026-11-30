@@ -1,5 +1,26 @@
 # Changes
 
+## 0.9.0-beta.9 – Fixes from the beta.8 test report
+
+- **No invented phases after landing:** slow taxiing off the runway with a fluctuating speed (48 → 43 → 42 kt) was
+  taken as a "new takeoff roll" and then a "rejected takeoff" – the phase stayed TAXI OUT, and block on, the
+  after-landing announcement and automatic finish never came. A new takeoff now needs a clear acceleration (at least
+  15 kt above the speed after rollout).
+- **No data loss with manual start:** after "Start" the flight counts as running immediately – also at the gate, also
+  after "New flight" and after restarting Flarelog. Closing asks, the report is saved, and "Finish" is available.
+- **Mac: window size strictly limited** to 1150 × 700 up to 1440 × 900 points, opening at 1200 × 750. The green
+  button no longer switches to full screen (where the limits did not apply), it only zooms up to the maximum.
+- **Liftoff detected correctly:** on runways that rise (LPPR 17) the takeoff roll was taken as liftoff. Liftoff now
+  needs a clear climb; speed and pitch are taken from the moment of liftoff.
+- **Touchdown groundspeed** from the moment of contact, not from the already decelerated sample after it
+- **Final approach** shown with height above the airport ("3,000 ft above airport") instead of above sea level
+- **Sim rate:** no false "1.5×" at normal speed anymore (averaged over 10 s, reported only from almost 2×)
+- **Pause** is detected faster (2 instead of 3 s); the time in the flight log already was the time of the pause
+- **Cabin announcements:** volume slider; "Test announcement" plays the short pushback announcement; choosing a
+  cabin crew no longer plays anything, it only confirms; explains where the announcements are read from
+- **Logbook search** reacts reliably and shows "x of y flights"
+- Settings: "Flight recording" now comes after the landing callout
+
 ## 0.9.0-beta.8 – Logbook, AeRodri's open points, report folder, window position
 
 - **16 new cabin crews by AeRodri (RealFlightOps):** Australia, Canada, Hong Kong, India, Ireland, Japan, Kenya,

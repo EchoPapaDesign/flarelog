@@ -40,6 +40,8 @@ public sealed record FlightAnalysis
     public const double BounceVsFpm = 100;
     public static readonly TimeSpan BounceWindow = TimeSpan.FromSeconds(20);
     public const double SimRateMinGsKt = 30;
+    public const double SimRateWindowSec = 10;
+    public const double SimRateMinReportFactor = 1.75;
     public const double SlewMinJumpNm = 0.3;
     public const double SlewMinImpliedKt = 250;
     public const double SlewMinRateFactor = 4.5;
@@ -134,6 +136,8 @@ public sealed record FlightAnalysis
 
         // --- Zeitraffer und Slew: gefahrene Strecke im Vergleich zur gemeldeten Groundspeed ---
         var rates = new List<double>();
+        var win = new Queue<(double Dist, double Dt, double GsDt)>();
+        double wDist = 0, wTime = 0, wGsTime = 0;
         double maxRate = 1;
         int slews = 0;
         var from = t.BlockOff ?? DateTimeOffset.MinValue;
@@ -155,18 +159,35 @@ public sealed record FlightAnalysis
             if (jump || altJump)
             {
                 slews++;
+                win.Clear(); wDist = wTime = wGsTime = 0;
                 continue;
             }
 
             if (gs >= SimRateMinGsKt)
             {
-                rates.Add(impliedKt / gs);
-                if (rates.Count >= 5)
+                // Über ~10 s gemittelt: Aerofly rundet die Position auf rund 10 m, Messpunkte kommen nicht exakt im
+                // Sekundentakt – einzelne Sekunden schwanken deshalb um ±30 % (beta.8: „1,5ד bei normaler Zeit).
+                win.Enqueue((distNm, dt, gs * dt));
+                wDist += distNm; wTime += dt; wGsTime += gs * dt;
+                while (wTime > SimRateWindowSec && win.Count > 1)
                 {
-                    // Median der letzten 5 Werte gegen Ausreißer
-                    var last = rates.Skip(rates.Count - 5).OrderBy(x => x).ToList();
-                    maxRate = Math.Max(maxRate, last[2]);
+                    var o = win.Dequeue();
+                    wDist -= o.Dist; wTime -= o.Dt; wGsTime -= o.GsDt;
                 }
+                if (wTime >= SimRateWindowSec * 0.8)
+                {
+                    rates.Add(wDist / (wTime / 3600) / (wGsTime / wTime));
+                    if (rates.Count >= 5)
+                    {
+                        // Median der letzten 5 Fenster gegen Ausreißer
+                        var last = rates.Skip(rates.Count - 5).OrderBy(x => x).ToList();
+                        maxRate = Math.Max(maxRate, last[2]);
+                    }
+                }
+            }
+            else
+            {
+                win.Clear(); wDist = wTime = wGsTime = 0;
             }
         }
 
@@ -222,7 +243,8 @@ public sealed record FlightAnalysis
             RolloutM = rollout,
             DepartureRunway = depRwy,
             ArrivalRunway = arrRwy,
-            MaxSimRate = Math.Round(maxRate * 2, MidpointRounding.AwayFromZero) / 2,
+            // Erst ab deutlich schneller als normal (Aerofly kennt 2×, 4×, 8× …) – kleinere Werte sind Messrauschen.
+            MaxSimRate = maxRate < SimRateMinReportFactor ? 1 : Math.Round(maxRate * 2, MidpointRounding.AwayFromZero) / 2,
             SlewEvents = slews,
             DaylightTakeoff = Daylight(takeoffSample),
             DaylightLanding = Daylight(td),

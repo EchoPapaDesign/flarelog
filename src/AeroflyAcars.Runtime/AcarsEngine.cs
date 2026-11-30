@@ -14,7 +14,7 @@ namespace AeroflyAcars.Runtime;
 public sealed record ActionResult(bool Ok, string Message, string? Text = null, object? Data = null);
 public sealed record SettingsUpdate(string? SimBriefUser, bool? Voice, bool? LoadSimBriefOnStart,
     string? AirlineUrl = null, string? AirlineApiKey = null, string? Language = null, bool? CabinAnnouncements = null,
-    bool? ManualStart = null, bool? AutoFinish = null);
+    bool? ManualStart = null, bool? AutoFinish = null, int? CabinVolume = null);
 public sealed record SimBriefRequest(string? User);
 public sealed record WeatherRequest(string? Icao);
 public sealed record LogbookRequest(string? Id);
@@ -132,7 +132,17 @@ public sealed class AcarsEngine : IDisposable
     /// <summary>Es wird gerade ein Flug aufgezeichnet, dessen Bericht noch nicht gespeichert ist.</summary>
     public bool FlightInProgress
     {
-        get { lock (_gate) return _tracker.Samples.Count > 0 && _tracker.Phase != FlightPhase.Preflight && !_reportSaved; }
+        get { lock (_gate) return InProgressLocked(); }
+    }
+
+    /// <summary>
+    /// Läuft eine Aufzeichnung, deren Bericht noch nicht gespeichert ist? Nach „Start“ zählt das sofort – auch am Gate,
+    /// bevor das Flugzeug rollt (beta.8: nach „Neuer Flug“ + „Start“ fehlten Rückfrage und Bericht beim Beenden).
+    /// </summary>
+    private bool InProgressLocked()
+    {
+        if (_reportSaved || _tracker.Samples.Count == 0) return false;
+        return _tracker.Phase != FlightPhase.Preflight || (Settings.ManualStart && _armed);
     }
 
     /// <summary>
@@ -148,6 +158,7 @@ public sealed class AcarsEngine : IDisposable
         if (Settings.Voice) _speech = SpeechAnnouncer.Create();
         if (Settings.CabinAnnouncements) _cabin = new CabinAnnouncer();
         CabinAnnouncer.ActivePack = Settings.SoundPack is { } pack && SoundPacks.IsInstalled(pack) ? pack : null;
+        CabinAnnouncer.Volume = Math.Clamp(Settings.CabinVolume, 0, 100) / 100.0;
         _ = Task.Run(CabinAnnouncer.EnsureUserFolder);
         _ = Task.Run(LoadInBackgroundAsync);
         _ = Task.Run(() => WatchAeroflyAsync(_cts.Token));
@@ -264,7 +275,7 @@ public sealed class AcarsEngine : IDisposable
                 text,
                 rate,
                 rating = LandingCallout.Rating(rate),
-                gsKt = sample.GroundSpeedKt,
+                gsKt = tracker.ContactGroundSpeedKt(sample),
             };
             CalloutSpoken?.Invoke(text);
         };
@@ -1066,7 +1077,7 @@ public sealed class AcarsEngine : IDisposable
             ["Pause Time"] = a.PausedTime.ToString(@"hh\:mm\:ss", inv),
         };
         if (t.LandingRateFpm is { } lr) f["Landing Rate (fpm)"] = lr.ToString("F0", inv);
-        if (t.TouchdownSample is { } td) f["Touchdown Speed (kt)"] = td.GroundSpeedKt.ToString("F0", inv);
+        if (t.TouchdownGroundSpeedKt is { } tdGs) f["Touchdown Speed (kt)"] = tdGs.ToString("F0", inv);
         if (a.ApproachVsSigmaFpm is { } sig) f["Approach VS Sigma (fpm)"] = sig.ToString("F0", inv);
         if (a.ApproachVsMeanFpm is { } mean) f["Approach VS Mean (fpm)"] = mean.ToString("F0", inv);
         if (a.RolloutM is { } ro) f["Rollout (m)"] = ro.ToString("F0", inv);
@@ -1196,6 +1207,11 @@ public sealed class AcarsEngine : IDisposable
         {
             Settings.Voice = voice;
             if (voice && _speech is null) _speech = SpeechAnnouncer.Create();
+        }
+        if (update.CabinVolume is { } volume)
+        {
+            Settings.CabinVolume = Math.Clamp(volume, 0, 100);
+            CabinAnnouncer.Volume = Settings.CabinVolume / 100.0;
         }
         if (update.ManualStart is { } manual)
         {
@@ -1351,11 +1367,12 @@ public sealed class AcarsEngine : IDisposable
     {
         _cabin ??= new CabinAnnouncer();
         if (!_cabin.Available) return new ActionResult(false, L("Tonausgabe ist auf diesem System nicht verfügbar.", "Sound output is not available on this system."));
-        if (CabinAnnouncer.Resolve(CabinCues.WelcomeOnboard) is null)
+        if (CabinAnnouncer.Resolve(CabinCues.PushbackStart) is null)
             return new ActionResult(false, L("Keine Begrüßungsansage gefunden.", "No welcome announcement found."));
         _cabin.Stop();
-        _cabin.Play(CabinCues.WelcomeOnboard);
-        return new ActionResult(true, L("Begrüßung wird abgespielt.", "Playing the welcome announcement."));
+        // Kurze Ansage zum Testen (Wunsch AeRodri) – die Begrüßung dauert bis zu einer Minute.
+        _cabin.Play(CabinCues.PushbackStart);
+        return new ActionResult(true, L("Testansage wird abgespielt.", "Playing a test announcement."));
     }
 
     /// <summary>Mitgelieferte Ansagen wiederherstellen – ersetzt eigene Dateien gleichen Namens.</summary>
@@ -1580,7 +1597,7 @@ public sealed class AcarsEngine : IDisposable
                 phase = tracker.Phase.ToDisplay(),
                 finished = tracker.IsFinished,
                 waitingForStart = Settings.ManualStart && !_armed && samples.Count == 0,
-                inProgress = samples.Count > 0 && tracker.Phase != FlightPhase.Preflight && !_reportSaved,
+                inProgress = InProgressLocked(),
                 reportSaved = _reportSaved,
                 lastReport = _lastReportPath is null ? null : Path.GetFileName(_lastReportPath),
                 header = new
@@ -1682,7 +1699,7 @@ public sealed class AcarsEngine : IDisposable
                     rate,
                     analysis = AnalysisLocked(),
                     rating = LandingCallout.Rating(rate),
-                    gsKt = tracker.TouchdownSample?.GroundSpeedKt,
+                    gsKt = tracker.TouchdownGroundSpeedKt,
                     airport = tracker.ArrivalAirport?.Ident,
                 } : null,
                 lastCallout = _lastCallout,
@@ -1722,6 +1739,7 @@ public sealed class AcarsEngine : IDisposable
                     voice = Settings.Voice,
                     cabin = Settings.CabinAnnouncements,
                     manualStart = Settings.ManualStart,
+                    cabinVolume = Settings.CabinVolume,
                     autoFinish = Settings.AutoFinish,
                     showNews = Settings.LastSeenVersion != AppInfo.Version,
                     soundFolder = CabinAnnouncer.UserFolder,
@@ -1779,7 +1797,9 @@ public sealed class AcarsEngine : IDisposable
     private bool WorthSavingLocked()
     {
         var t = _tracker;
-        if (t.Samples.Count < 2 || t.Phase == FlightPhase.Preflight) return false;
+        if (t.Samples.Count < 2) return false;
+        // Von Hand gestartet: Der Pilot will diesen Flug aufzeichnen – auch wenn er noch am Gate steht.
+        if (t.Phase == FlightPhase.Preflight) return Settings.ManualStart && _armed;
         if (t.BlockOff is not null || t.Takeoff is not null || t.Touchdown is not null) return true;
         var recorded = t.Samples[^1].Time - t.Samples[0].Time - t.PausedTime;
         return recorded >= TimeSpan.FromMinutes(1);

@@ -52,7 +52,7 @@ public sealed class FlightTracker
     public static readonly TimeSpan GroundRollWindow = TimeSpan.FromSeconds(8);
     public const double TaxiInKt = 30;
     public const double StoppedKt = 1;
-    public static readonly TimeSpan PauseMinTime = TimeSpan.FromSeconds(3);
+    public static readonly TimeSpan PauseMinTime = TimeSpan.FromSeconds(2);
     public const double PauseMinExpectedMoveM = 50;
     public const double DepartureAirportRadiusNm = 3;
     public const double ArrivalAirportRadiusNm = 5;
@@ -87,6 +87,13 @@ public sealed class FlightTracker
     public const double RollLineToleranceFt = 4;
     /// <summary>Nach dem Ausrollen wieder so schnell: neuer Start (Stop-and-go, Platzrunden).</summary>
     public const double RestartTakeoffKt = 40;
+    /// <summary>Für einen neuen Start nach der Landung muss das Flugzeug so viel (kt) schneller sein als nach dem
+    /// Ausrollen. Sonst ist es nur Rollen mit schwankender Geschwindigkeit (LPPT, beta.8: 48 → 43 → 42 kt beim Abrollen
+    /// galt als „neuer Startlauf“ und danach als „Startabbruch“).</summary>
+    public const double RestartAccelKt = 15;
+    /// <summary>Abgehoben erst mit deutlichem Steigen. Auf ansteigenden Bahnen (LPPR 17) steigt die Höhe schon im
+    /// Startlauf um 100–150 fpm – das ist kein Abheben.</summary>
+    public const double LiftoffMinVsFpm = 250;
 
 
     private readonly List<FlightSample> _samples = new();
@@ -164,6 +171,17 @@ public sealed class FlightTracker
     public int GoArounds { get; private set; }
     public bool StartedAirborne { get; private set; }
     public double? LiftoffSpeedKt { get; private set; }
+    /// <summary>Groundspeed beim Aufsetzen: der höhere Wert aus dem Kontakt-Messpunkt und dem davor – der Kontakt-
+    /// Messpunkt kann schon eine knappe Sekunde abgebremst sein.</summary>
+    public double? TouchdownGroundSpeedKt => TouchdownSample is { } td ? ContactGroundSpeedKt(td) : null;
+
+    public double ContactGroundSpeedKt(FlightSample contact)
+    {
+        int i = _samples.LastIndexOf(contact);
+        return i > 0 ? Math.Max(contact.GroundSpeedKt, _samples[i - 1].GroundSpeedKt) : contact.GroundSpeedKt;
+    }
+
+    private double _minGsSinceLanding = double.MaxValue;
 
     public bool IsPaused { get; private set; }
     public int PauseCount { get; private set; }
@@ -271,11 +289,17 @@ public sealed class FlightTracker
                 {
                     var liftoff = _lastOnGround ?? s.Time;
                     Takeoff ??= liftoff;               // bei Stop-and-go zählt der erste Start
-                    LiftoffSpeedKt ??= s.GroundSpeedKt;
+                    // Werte beim Abheben: erster Messpunkt nach dem letzten Bodenpunkt, Pitch als Höchstwert bis jetzt
+                    // (Rotation) – nicht der Messpunkt, an dem das Steigen erkannt wurde.
+                    var air = _samples.Where(x => x.Time > liftoff && x.Time <= s.Time).ToList();
+                    double liftGs = air.Count > 0 ? air[0].GroundSpeedKt : s.GroundSpeedKt;
+                    double liftPitch = air.Count > 0 ? air.Max(x => x.PitchDeg) : s.PitchDeg;
+                    double liftBank = air.Count > 0 ? air[0].RollDeg : s.RollDeg;
+                    LiftoffSpeedKt ??= liftGs;
                     SetPhase(FlightPhase.Climb, liftoff,
                         Lang.English
-                            ? string.Create(Lang.Culture, $"Liftoff at {s.GroundSpeedKt:F0} kt, pitch {s.PitchDeg:F1}°, bank {Math.Abs(s.RollDeg):F1}°")
-                            : string.Create(Lang.Culture, $"Abheben mit {s.GroundSpeedKt:F0} kt, Pitch {s.PitchDeg:F1}°, Querlage {Math.Abs(s.RollDeg):F1}°"));
+                            ? string.Create(Lang.Culture, $"Liftoff at {liftGs:F0} kt, pitch {liftPitch:F1}°, bank {Math.Abs(liftBank):F1}°")
+                            : string.Create(Lang.Culture, $"Abheben mit {liftGs:F0} kt, Pitch {liftPitch:F1}°, Querlage {Math.Abs(liftBank):F1}°"));
                 }
                 else
                 {
@@ -293,13 +317,15 @@ public sealed class FlightTracker
                 break;
 
             case FlightPhase.Landing:
-                if (s.GroundSpeedKt >= RestartTakeoffKt && s.GroundSpeedKt > (prev?.GroundSpeedKt ?? 0)) { Restart(s); break; }
+                _minGsSinceLanding = Math.Min(_minGsSinceLanding, s.GroundSpeedKt);
+                if (Accelerating(s)) { Restart(s); break; }
                 if (s.GroundSpeedKt < TaxiInKt)
                     SetPhase(FlightPhase.TaxiIn, s.Time, Lang.T("Rollen zur Parkposition", "Taxi to gate"));
                 break;
 
             case FlightPhase.TaxiIn:
-                if (s.GroundSpeedKt >= RestartTakeoffKt) { Restart(s); break; }
+                _minGsSinceLanding = Math.Min(_minGsSinceLanding, s.GroundSpeedKt);
+                if (Accelerating(s)) { Restart(s); break; }
                 // Stehen auf der Bahn (z. B. am Bahnende vor dem Abrollen) ist noch nicht die Parkposition.
                 if (s.GroundSpeedKt < StoppedKt && !OnRunway(s))
                 {
@@ -409,7 +435,9 @@ public sealed class FlightTracker
         }
         else if (target == FlightPhase.Approach)
         {
-            text = Lang.T($"Endanflug begonnen ({FormatAltitude(s.AltitudeFt)})", $"Final approach started ({FormatAltitude(s.AltitudeFt)})");
+            // Höhe über dem Platz statt über dem Meer – so passt die Angabe zur Grenze von 3.000 ft über Grund.
+            string agl = (Math.Round(Math.Max(0, s.AltitudeFt - groundRef) / 100) * 100).ToString("N0", Lang.Culture);
+            text = Lang.T($"Endanflug begonnen ({agl} ft über Platz)", $"Final approach started ({agl} ft above airport)");
         }
         else
         {
@@ -588,7 +616,7 @@ public sealed class FlightTracker
         LandingRateFpm = cand.LandingRateFpm;
         ArrivalAirport = cand.Airport ?? _airports?.Nearest(s.Latitude, s.Longitude, ArrivalAirportRadiusNm);
         SetPhase(FlightPhase.Landing, cand.Sample.Time,
-            TouchdownText(cand.LandingRateFpm, cand.Sample.GroundSpeedKt) + At(ArrivalAirport));
+            TouchdownText(cand.LandingRateFpm, ContactGroundSpeedKt(cand.Sample)) + At(ArrivalAirport));
         return true;
     }
 
@@ -706,15 +734,20 @@ public sealed class FlightTracker
             ground = my + slope * (d - mx);
         }
         double above = s.AltitudeFt - ground;
-        if (above > LiftoffAboveGroundFt) return true;
+        if (above > LiftoffAboveGroundFt && s.VerticalSpeedFpm >= LiftoffMinVsFpm) return true;
         // Nur eindeutig am Boden liegende Punkte bilden die Bahn – sonst wanderte die Gerade beim flachen Steigen mit.
-        if (above <= RollOnGroundFt)
+        // Ohne deutliches Steigen ist es noch die Bahn (ansteigende Bahn, Kuppe): dann folgt die Gerade ihr.
+        if (above <= RollOnGroundFt || s.VerticalSpeedFpm < LiftoffMinVsFpm)
         {
             _roll.Add((d, s.AltitudeFt));
             _lastOnGround = s.Time;
         }
         return false;
     }
+
+    /// <summary>Nach der Landung deutlich wieder beschleunigt – und nicht nur mit schwankender Geschwindigkeit gerollt.</summary>
+    private bool Accelerating(FlightSample s) =>
+        s.GroundSpeedKt >= RestartTakeoffKt && s.GroundSpeedKt >= _minGsSinceLanding + RestartAccelKt;
 
     /// <summary>Nach einer Landung wieder beschleunigt: neuer Startlauf (Stop-and-go, Platzrunde).</summary>
     private void Restart(FlightSample s)
@@ -724,6 +757,7 @@ public sealed class FlightTracker
         _settling = false;
         DepartureElevationFt = s.AltitudeFt;
         _lastOnGround = s.Time;
+        _minGsSinceLanding = double.MaxValue;
         _roll.Clear(); _rollDistFt = 0;
         SetPhase(FlightPhase.TakeoffRoll, s.Time, Lang.T($"Erneuter Startlauf auf Kurs {s.HeadingDeg:000}°", $"New takeoff roll, heading {s.HeadingDeg:000}°"));
     }
@@ -860,7 +894,7 @@ public sealed class FlightTracker
         LandingRateFpm = rate;
         TouchdownSlope = -slope;
         ArrivalAirport = airport;
-        SetPhase(FlightPhase.Landing, x.Time, TouchdownText(rate, x.GroundSpeedKt) + At(ArrivalAirport));
+        SetPhase(FlightPhase.Landing, x.Time, TouchdownText(rate, ContactGroundSpeedKt(x)) + At(ArrivalAirport));
         return true;
     }
 
