@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.9.0-beta.10 – Einrichtungs-Check und Support-Paket
+
+- **Einrichtungs-Check:** Kommen nach dem Start keine Daten von Aerofly an, zeigt Flarelog Schritt für Schritt, wo man
+  in Aerofly „Sende Fluginformation an IP-Adresse“ einschaltet – mit Anzeige, ob Aerofly läuft und ob Daten ankommen.
+  Schließt sich von selbst, sobald alles passt; später unter Einstellungen → „Einrichtung prüfen“.
+- **Support-Paket:** Einstellungen → „Support-Paket speichern“ packt Protokoll, Einstellungen (ohne API-Schlüssel) und
+  die letzten drei Flugberichte in eine ZIP-Datei unter Dokumente/Flarelog/Support – zum Anhängen bei Fragen.
+
 ## 0.9.0-beta.9 – Fehlerbehebungen aus dem beta.8-Testbericht
 
 - **Nach der Landung keine erfundenen Phasen mehr:** Langsames Abrollen mit schwankender Geschwindigkeit

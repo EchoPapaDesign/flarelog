@@ -53,6 +53,8 @@ public sealed class AcarsEngine : IDisposable
     private bool _finishHinted;
     private CancellationTokenSource? _cts;
     private DateTimeOffset? _lastReceived;
+    /// <summary>Läuft Aerofly gerade? Alle 3 s geprüft – für den Einrichtungs-Check.</summary>
+    private volatile bool _aeroflyRunning;
     private string? _source;
     private bool _reportSaved;
     /// <summary>Datei (ohne Endung) des laufenden Flugs – die Zwischensicherung und der fertige Bericht nutzen dieselbe.</summary>
@@ -501,6 +503,7 @@ public sealed class AcarsEngine : IDisposable
             try { await Task.Delay(TimeSpan.FromSeconds(3), ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
             RefreshSimAircraft();
+            _aeroflyRunning = AeroflyConditions.IsAeroflyRunning();
             if (!Settings.RealTime && !Settings.RealWeather) continue;
 
             var now = DateTimeOffset.UtcNow;
@@ -1524,6 +1527,87 @@ public sealed class AcarsEngine : IDisposable
         return new ActionResult(true, msg);
     }
 
+    /// <summary>Wo Flarelog seine Protokolldatei schreibt (nur die Mac-Version führt eine).</summary>
+    public static string? LogFilePath { get; set; }
+
+    /// <summary>
+    /// Für den Support: Protokoll, Einstellungen (ohne API-Schlüssel), die letzten Flugberichte und eine kurze
+    /// Übersicht in eine ZIP-Datei unter Dokumente/Flarelog/Support – dann den Ordner öffnen.
+    /// </summary>
+    public ActionResult SupportZip()
+    {
+        try
+        {
+            var folder = Path.Combine(AppPaths.Documents, AppInfo.FolderName, "Support");
+            Directory.CreateDirectory(folder);
+            var zipPath = Path.Combine(folder, $"Flarelog-Support-{DateTime.Now:yyyy-MM-dd_HHmm}.zip");
+            if (File.Exists(zipPath)) File.Delete(zipPath);
+            using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                void AddText(string name, string text)
+                {
+                    using var w = new StreamWriter(zip.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false));
+                    w.Write(text);
+                }
+                void AddFile(string path, string name)
+                {
+                    try
+                    {
+                        using var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                        using var dst = zip.CreateEntry(name).Open();
+                        src.CopyTo(dst);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                }
+
+                bool connected;
+                lock (_gate) connected = IsConnectedLocked();
+                AddText("info.txt", string.Join(Environment.NewLine, new[]
+                {
+                    $"{AppInfo.Name} {AppInfo.Version}",
+                    $"System: {System.Runtime.InteropServices.RuntimeInformation.OSDescription} ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})",
+                    $"Erstellt: {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm} UTC",
+                    $"UDP-Port: {Settings.UdpPort}, Daten von Aerofly: {(connected ? "ja" : "nein")}, Aerofly läuft: {(_aeroflyRunning ? "ja" : "nein")}",
+                    $"Berichtsordner: {Settings.EffectiveReportFolder}",
+                    $"Kabinenbesatzung: {CabinAnnouncer.ActivePack ?? "Standard"}, Lautstärke {Settings.CabinVolume} %",
+                    $"Start per Knopf: {Settings.ManualStart}, automatisch beenden: {Settings.AutoFinish}",
+                }));
+
+                if (LogFilePath is { } log && File.Exists(log)) AddFile(log, "Flarelog.log");
+
+                // Einstellungen ohne den (verschlüsselten) API-Schlüssel – der gehört nicht in einen Support-Anhang.
+                if (File.Exists(AcarsSettings.FilePath))
+                {
+                    try
+                    {
+                        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(AcarsSettings.FilePath));
+                        if (node is System.Text.Json.Nodes.JsonObject o)
+                            foreach (var key in o.Select(kv => kv.Key).Where(k => k.Contains("ApiKey", StringComparison.OrdinalIgnoreCase)).ToList())
+                                o.Remove(key);
+                        AddText("settings.json", node?.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) ?? "");
+                    }
+                    catch (System.Text.Json.JsonException) { }
+                }
+
+                // Die drei neuesten Flugberichte (JSON und Text).
+                var reports = Settings.EffectiveReportFolder;
+                if (Directory.Exists(reports))
+                    foreach (var json in new DirectoryInfo(reports).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).Take(3))
+                    {
+                        AddFile(json.FullName, "Flights/" + json.Name);
+                        var txt = Path.ChangeExtension(json.FullName, ".txt");
+                        if (File.Exists(txt)) AddFile(txt, "Flights/" + Path.GetFileName(txt));
+                    }
+            }
+            try { Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true }); } catch (Exception) { }
+            return new ActionResult(true, L("Support-Paket gespeichert: ", "Support package saved: ") + Path.GetFileName(zipPath), zipPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ActionResult(false, L("Support-Paket konnte nicht erstellt werden: ", "Could not create the support package: ") + ex.Message);
+        }
+    }
+
     public ActionResult OpenReportFolder()
     {
         try
@@ -1596,6 +1680,8 @@ public sealed class AcarsEngine : IDisposable
                 source = _source,
                 phase = tracker.Phase.ToDisplay(),
                 finished = tracker.IsFinished,
+                // Einrichtungs-Check: Kam schon einmal etwas von Aerofly an, und läuft Aerofly überhaupt?
+                setup = new { everReceived = _lastReceived is not null, aeroflyRunning = _aeroflyRunning },
                 waitingForStart = Settings.ManualStart && !_armed && samples.Count == 0,
                 inProgress = InProgressLocked(),
                 reportSaved = _reportSaved,
