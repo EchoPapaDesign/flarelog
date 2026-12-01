@@ -5,6 +5,8 @@
 - **Einrichtungs-Check:** Kommen nach dem Start keine Daten von Aerofly an, zeigt Flarelog Schritt für Schritt, wo man
   in Aerofly „Sende Fluginformation an IP-Adresse“ einschaltet – mit Anzeige, ob Aerofly läuft und ob Daten ankommen.
   Schließt sich von selbst, sobald alles passt; später unter Einstellungen → „Einrichtung prüfen“.
+- **Berichtsname:** Ein Flug, dessen Ziel beim Losrollen noch unbekannt war, hieß dauerhaft „EDHL-XXXX“. Jetzt bekommt
+  er den richtigen Namen (EDHL-EDDW), sobald das Ziel feststeht.
 - **Support-Paket:** Einstellungen → „Support-Paket speichern“ packt Protokoll, Einstellungen (ohne API-Schlüssel) und
   die letzten drei Flugberichte in eine ZIP-Datei unter Dokumente/Flarelog/Support – zum Anhängen bei Fragen.
 
