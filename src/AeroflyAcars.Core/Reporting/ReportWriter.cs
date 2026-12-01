@@ -96,10 +96,18 @@ public static class ReportWriter
     public static (string JsonPath, string TextPath) Save(FlightReport report, string directory, string? basePath = null)
     {
         Directory.CreateDirectory(directory);
+        var stamp = (report.BlockOffUtc ?? report.CreatedUtc).ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture);
+        var name = Sanitize($"{stamp}_{report.Origin ?? "XXXX"}-{report.Destination ?? "XXXX"}");
+        string? oldBase = null;
+        // Zwischenstand mit noch unbekanntem Flughafen („EDHL-XXXX“): Sobald Ziel oder Abflug bekannt sind, bekommt der
+        // Bericht den richtigen Namen, und die alte Datei verschwindet.
+        if (basePath is not null && Path.GetFileName(basePath).Contains("XXXX", StringComparison.Ordinal) && !name.Contains("XXXX", StringComparison.Ordinal))
+        {
+            oldBase = basePath;
+            basePath = null;
+        }
         if (basePath is null)
         {
-            var stamp = (report.BlockOffUtc ?? report.CreatedUtc).ToString("yyyy-MM-dd_HHmm", CultureInfo.InvariantCulture);
-            var name = Sanitize($"{stamp}_{report.Origin ?? "XXXX"}-{report.Destination ?? "XXXX"}");
             basePath = Path.Combine(directory, name);
             for (int i = 2; File.Exists(basePath + ".json"); i++)
                 basePath = Path.Combine(directory, $"{name}_{i}");
@@ -109,6 +117,11 @@ public static class ReportWriter
         var textPath = basePath + ".txt";
         File.WriteAllText(jsonPath, ToJson(report), new UTF8Encoding(false));
         File.WriteAllText(textPath, ToText(report), new UTF8Encoding(true));
+        if (oldBase is not null)
+        {
+            try { File.Delete(oldBase + ".json"); File.Delete(oldBase + ".txt"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
         return (jsonPath, textPath);
     }
 

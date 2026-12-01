@@ -1033,6 +1033,27 @@ t.Test("Im Programm eingebettet: Änderungslisten (de/en) und Kabinenansagen", (
         t.True(names.Contains("Flarelog.Sounds." + cue), cue);
 });
 
+t.Test("Bericht: Zwischenstand „EDHL-XXXX“ bekommt den richtigen Namen, sobald das Ziel bekannt ist", () =>
+{
+    var dir = Path.Combine(Path.GetTempPath(), "flarelog-name-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var off = new DateTimeOffset(2026, 12, 1, 13, 2, 0, TimeSpan.Zero);
+        var (json1, _) = ReportWriter.Save(new FlightReport { CreatedUtc = off, BlockOffUtc = off, Origin = "EDHL" }, dir);
+        t.True(json1.Contains("EDHL-XXXX"), json1);
+        var (json2, txt2) = ReportWriter.Save(new FlightReport { CreatedUtc = off, BlockOffUtc = off, Origin = "EDHL", Destination = "EDDW" },
+            dir, Path.ChangeExtension(json1, null));
+        t.True(json2.EndsWith("EDHL-EDDW.json"), json2);
+        t.True(File.Exists(txt2), "Textbericht");
+        t.True(!File.Exists(json1), "alter Zwischenstand entfernt");
+        t.Equal(2, Directory.GetFiles(dir).Length);
+    }
+    finally
+    {
+        try { Directory.Delete(dir, true); } catch (IOException) { }
+    }
+});
+
 t.Test("Logbuch: liest gespeicherte Berichte, neueste zuerst, mit Summen", () =>
 {
     var dir = Path.Combine(Path.GetTempPath(), "flarelog-logbook-" + Guid.NewGuid().ToString("N"));

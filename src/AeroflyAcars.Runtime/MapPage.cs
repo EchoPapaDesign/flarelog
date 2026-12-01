@@ -90,6 +90,18 @@ public static class MapPage
   .follow { position: absolute; right: 12px; bottom: 26px; z-index: 500; background: var(--panel2); border: 1px solid var(--line);
     border-radius: 6px; padding: 6px 10px; color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
   .follow.on { color: var(--accent); border-color: var(--accent); }
+  /* Einrichtungs-Check: erscheint, solange noch nie Daten von Aerofly angekommen sind */
+  .setupcard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 650; width: min(520px, 90%);
+    background: rgba(18,21,26,.97); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.5); display: none; }
+  .setupcard.show { display: block; }
+  .setupcard h3 { margin: 0 0 12px; font-size: 16px; display: flex; align-items: center; }
+  .setupcard h3 .btn { margin-left: auto; }
+  .setupcard ol { margin: 12px 0 8px; padding-left: 20px; line-height: 1.55; font-size: 13px; }
+  .setup-status { display: flex; gap: 18px; font-size: 13px; }
+  .dotline { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+  .dotline i { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+  .dotline.ok { color: var(--accent); } .dotline.ok i { background: var(--accent); }
 
   .banner { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 600;
     background: rgba(18,21,26,.95); border: 1px solid var(--line); border-radius: 10px; padding: 8px 18px;
@@ -332,6 +344,20 @@ public static class MapPage
         <div id="toastRating" class="t3">–</div>
       </div>
       <div id="follow" class="follow on">Flugzeug folgen</div>
+      <div id="setupCard" class="setupcard">
+        <h3>Flarelog einrichten <button class="btn" id="btnSetupHide">Ausblenden</button></h3>
+        <div class="setup-status"><span id="setupAerofly" class="dotline"><i></i><span>Aerofly FS 4 läuft</span></span>
+          <span id="setupData" class="dotline"><i></i><span>Flugdaten kommen an</span></span></div>
+        <ol>
+          <li>Aerofly FS 4 starten und einen Flug laden – das Flugzeug steht am Gate oder auf der Bahn.</li>
+          <li>In Aerofly: Hauptmenü → Einstellungen → Sonstiges (Miscellaneous).</li>
+          <li>„Sende Fluginformation an IP-Adresse“ (Broadcast flight info to IP address) einschalten.</li>
+          <li>Als IP-Adresse <b>127.0.0.1</b> und als Port <b id="setupPort">49002</b> eintragen.</li>
+          <li>Windows: Fragt die Firewall nach Flarelog, auf „Zulassen“ klicken.</li>
+        </ol>
+        <div class="hint" style="word-break:normal">Sobald Daten ankommen, wird der Punkt grün und dieses Fenster schließt sich von selbst.
+          Später wieder zu finden unter Einstellungen → Aerofly und Über Flarelog → „Einrichtung prüfen“.</div>
+      </div>
     </div>
   </section>
 
@@ -462,7 +488,11 @@ public static class MapPage
       <label>Aerofly und Über Flarelog</label>
       <div class="hint" id="setUdp"></div>
       <div class="hint" id="setVersion" style="margin-top:8px"></div>
-      <div class="row" style="margin-top:10px"><button class="btn" id="btnNews">Was ist neu?</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="btnNews">Was ist neu?</button>
+        <button class="btn" id="btnSetup">Einrichtung prüfen</button>
+        <button class="btn" id="btnSupport">Support-Paket speichern</button></div>
+      <div class="hint" style="word-break:normal">„Support-Paket speichern“ packt Protokoll, Einstellungen (ohne API-Schlüssel) und die letzten
+        drei Flugberichte in eine ZIP-Datei unter Dokumente/Flarelog/Support – zum Anhängen bei Fragen oder Fehlern.</div>
     </div>
     <div class="field" id="quitField" style="display:none">
       <hr>
@@ -689,6 +719,21 @@ const EN = {
 "Durchstarten": "Go-arounds",
 "Hinweise": "Notes",
 "Flug löschen": "Delete flight",
+"Flarelog einrichten": "Set up Flarelog",
+"Ausblenden": "Hide",
+"Aerofly FS 4 läuft": "Aerofly FS 4 is running",
+"Flugdaten kommen an": "Flight data is arriving",
+"Aerofly FS 4 starten und einen Flug laden – das Flugzeug steht am Gate oder auf der Bahn.": "Start Aerofly FS 4 and load a flight – the aircraft is at the gate or on the runway.",
+"In Aerofly: Hauptmenü → Einstellungen → Sonstiges (Miscellaneous).": "In Aerofly: main menu → Settings → Miscellaneous.",
+"„Sende Fluginformation an IP-Adresse“ (Broadcast flight info to IP address) einschalten.": "Turn on “Broadcast flight info to IP address”.",
+"Als IP-Adresse": "Enter",
+"und als Port": "as IP address and",
+"eintragen.": "as port.",
+"Windows: Fragt die Firewall nach Flarelog, auf „Zulassen“ klicken.": "Windows: if the firewall asks about Flarelog, click “Allow”.",
+"Sobald Daten ankommen, wird der Punkt grün und dieses Fenster schließt sich von selbst. Später wieder zu finden unter Einstellungen → Aerofly und Über Flarelog → „Einrichtung prüfen“.": "As soon as data arrives, the dot turns green and this window closes by itself. You can find it again under Settings → Aerofly and about Flarelog → “Check setup”.",
+"Einrichtung prüfen": "Check setup",
+"Support-Paket speichern": "Save support package",
+"„Support-Paket speichern“ packt Protokoll, Einstellungen (ohne API-Schlüssel) und die letzten drei Flugberichte in eine ZIP-Datei unter Dokumente/Flarelog/Support – zum Anhängen bei Fragen oder Fehlern.": "“Save support package” puts the log, the settings (without API key) and the last three flight reports into a ZIP file in Documents/Flarelog/Support – to attach when you have a question or found a bug.",
 "{0} von {1} Flügen": "{0} of {1} flights",
 "Lautstärke": "Volume",
 "Woher die Ansagen kommen: Mit „Standard“ liest Flarelog die sieben WAV-Dateien direkt im Sound-Ordner – dort kannst du einzelne Dateien durch eigene mit genau demselben Namen ersetzen; „Standard wiederherstellen“ holt die Originale zurück. Eine Kabinenbesatzung wird nach Sounds/Packs/<Name> geladen und hat dann Vorrang; die Dateien im Sound-Ordner bleiben unverändert. Flarelog legt alles nur in Dokumente/Flarelog ab.": "Where the announcements come from: with “Default”, Flarelog reads the seven WAV files directly in the sound folder – you can replace single files there with your own of exactly the same name; “Restore defaults” brings back the originals. A cabin crew is downloaded to Sounds/Packs/<name> and then takes priority; the files in the sound folder stay unchanged. Flarelog keeps everything inside Documents/Flarelog only.",
@@ -940,6 +985,7 @@ function ask(text, yes, danger = false) {
   });
 }
 let snackTimer = null, lastState = null, quitting = false;
+let setupShown = false, setupAuto = false, setupDismissed = false;
 function snack(text, ok = true) {
   const el = $('snack');
   el.textContent = text; el.className = 'snack show' + (ok ? '' : ' bad');
@@ -1017,6 +1063,9 @@ $('newsOverlay').onclick = e => { if (e.target.id === 'newsOverlay') closeNews()
 $('btnClose').onclick = () => $('overlay').classList.remove('show');
 $('overlay').onclick = e => { if (e.target.id === 'overlay') $('overlay').classList.remove('show'); };
 $('btnFolder').onclick = () => post('/api/open-reports');
+$('btnSetupHide').onclick = () => { setupDismissed = true; $('setupCard').classList.remove('show'); };
+$('btnSetup').onclick = () => { $('overlay').classList.remove('show'); setupDismissed = false; setupAuto = false; $('setupCard').classList.add('show'); };
+$('btnSupport').onclick = () => post('/api/support-zip');
 async function setFolder(path) {
   const res = await post('/api/report-folder', { path, move: $('setFolderMove').checked });
   if (res.ok && lastState) { await tick(); $('setFolderPath').value = lastState.settings.reportFolder; }
@@ -1315,6 +1364,18 @@ async function tick() {
   $('btnSubmitted').style.display = s.submit.pirepId ? 'inline-block' : 'none';
   if ($('submitOverlay').classList.contains('show')) fillSubmit(false);
   if (!s.landing) $('landing').style.display = 'none';
+
+  // Einrichtungs-Check: solange noch nie Daten kamen, sonst nur auf Wunsch
+  if (s.setup) {
+    $('setupPort').textContent = s.settings ? s.settings.udpPort : '49002';
+    $('setupAerofly').classList.toggle('ok', !!s.setup.aeroflyRunning || s.connected);
+    $('setupData').classList.toggle('ok', !!s.connected);
+    if (s.connected && setupAuto) { $('setupCard').classList.remove('show'); setupAuto = false; }
+    if (!s.setup.everReceived && !setupDismissed && !setupShown) {
+      setupShown = true; setupAuto = true;
+      setTimeout(() => { if (lastState && !lastState.setup.everReceived && !setupDismissed) $('setupCard').classList.add('show'); }, 8000);
+    }
+  }
 
   // Kopfzeile
   const h = s.header;

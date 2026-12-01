@@ -1,5 +1,15 @@
 # Changes
 
+## 0.9.0-beta.10 – Setup check and support package
+
+- **Setup check:** if no data arrives from Aerofly after starting, Flarelog shows step by step where to turn on
+  "Broadcast flight info to IP address" in Aerofly – with a display of whether Aerofly is running and whether data is
+  arriving. Closes by itself once everything works; later under Settings → "Check setup".
+- **Report name:** a flight whose destination was unknown at taxi-out kept the name "EDHL-XXXX". It now gets the
+  correct name (EDHL-EDDW) once the destination is known.
+- **Support package:** Settings → "Save support package" puts the log, the settings (without API key) and the last
+  three flight reports into a ZIP file in Documents/Flarelog/Support – to attach when you have a question.
+
 ## 0.9.0-beta.9 – Fixes from the beta.8 test report
 
 - **No invented phases after landing:** slow taxiing off the runway with a fluctuating speed (48 → 43 → 42 kt) was

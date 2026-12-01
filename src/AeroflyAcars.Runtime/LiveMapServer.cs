@@ -17,6 +17,7 @@ namespace AeroflyAcars.Runtime;
 /// POST /api/start       → Aufzeichnung starten (bei „Aufzeichnung erst mit Start“)
 /// POST /api/newflight     → neuen Flug beginnen
 /// POST /api/open-reports  → Berichtsordner im Explorer öffnen
+/// POST /api/support-zip  → Support-Paket (Protokoll, Einstellungen ohne Schlüssel, letzte Berichte) als ZIP
 /// POST /api/report-folder → Berichtsordner ändern ({ path, move }; leerer Pfad = Standard)
 /// POST /api/logbook       → Logbuch: alle gespeicherten Flüge mit Summen
 /// POST /api/logbook/flight → ein Flug aus dem Logbuch mit Spur und Ablauf ({ id })
@@ -168,6 +169,7 @@ public sealed class LiveMapServer : IDisposable
                 "/api/start" => _engine.StartFlight(),
                 "/api/newflight" => _engine.NewFlight(),
                 "/api/open-reports" => _engine.OpenReportFolder(),
+                "/api/support-zip" => _engine.SupportZip(),
                 "/api/report-folder" => _engine.SetReportFolder(
                     JsonSerializer.Deserialize<ReportFolderRequest>(json, Json) ?? new ReportFolderRequest(null)),
                 "/api/logbook" => _engine.LogbookList(),
