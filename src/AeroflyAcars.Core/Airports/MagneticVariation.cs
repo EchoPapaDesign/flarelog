@@ -66,7 +66,8 @@ public sealed class MagneticVariation
             for (int dx = -ring; dx <= ring; dx++)
             {
                 int x = cx + dx;
-                x = ((x % (360 / CellDeg)) + 360 / CellDeg) % (360 / CellDeg) - 180 / CellDeg;   // über die Datumsgrenze
+                const int cells = 360 / CellDeg, half = 180 / CellDeg;
+                x = ((x + half) % cells + cells) % cells - half;   // über die Datumsgrenze hinweg
                 if (!_cells.TryGetValue((cy + dy, x), out var list)) continue;
                 foreach (var p in list)
                 {

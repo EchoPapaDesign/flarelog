@@ -412,8 +412,10 @@ public sealed class FlightTracker
             target = FlightPhase.Approach;
 
         // Reiseflug: Sinken nur dann als Sinkflug werten, wenn es wirklich runter geht – sonst Stufensinkflug.
-        if (Phase == FlightPhase.Cruise && _cruiseRefAltFt is { } cruiseAlt)
+        if (Phase == FlightPhase.Cruise)
         {
+            // Reiseflughöhe: beim Erreichen gemerkt; begann die Aufzeichnung im Reiseflug, die höchste bisher.
+            double cruiseAlt = _cruiseRefAltFt ??= MaxAltitudeFt;
             if (target == FlightPhase.Descent)
             {
                 if (_stepDownSince is null) { _stepDownSince = s.Time; _stepDownFromFt = _samples.Count > 1 ? Math.Max(_samples[^2].AltitudeFt, s.AltitudeFt) : s.AltitudeFt; }
