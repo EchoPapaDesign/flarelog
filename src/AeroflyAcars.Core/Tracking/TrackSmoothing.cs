@@ -35,4 +35,44 @@ public static class TrackSmoothing
         }
         return result;
     }
+
+    /// <summary>
+    /// Ein Sprung zwischen zwei Messpunkten – Zeitsprung (Time skip), Slew, neue Position gewählt: deutlich weiter, als
+    /// das Flugzeug mit seiner Geschwindigkeit in der Zeit hätte kommen können.
+    /// </summary>
+    public static bool IsJump(FlightSample a, FlightSample b)
+    {
+        double dt = Math.Max(1, (b.Time - a.Time).TotalSeconds);
+        double nm = Geo.DistanceNm(a.Latitude, a.Longitude, b.Latitude, b.Longitude);
+        double possible = Math.Max(a.GroundSpeedKt, b.GroundSpeedKt) * dt / 3600;
+        return nm > 2 && nm > possible * 3 + 1;
+    }
+
+    /// <summary>
+    /// Spur für die Karte in Abschnitten: An Sprüngen beginnt ein neuer Abschnitt, damit keine Verbindungslinie quer
+    /// über die Karte entsteht (Testbericht AeRodri: „Dreieck“ nach Time skip). Höchstens rund <paramref name="maxPoints"/>
+    /// Punkte; Anfang und Ende jedes Abschnitts bleiben immer erhalten.
+    /// </summary>
+    public static List<List<double[]>> Segments(IReadOnlyList<FlightSample> samples, int maxPoints = 1500)
+    {
+        var display = ForDisplay(samples);
+        var segments = new List<List<double[]>>();
+        if (display.Count == 0) return segments;
+        int step = Math.Max(1, display.Count / maxPoints);
+        var current = new List<double[]>();
+        for (int i = 0; i < display.Count; i++)
+        {
+            bool jump = i > 0 && IsJump(samples[i - 1], samples[i]);
+            if (jump)
+            {
+                if (current.Count > 0) segments.Add(current);
+                current = new List<double[]>();
+            }
+            bool last = i == display.Count - 1 || IsJump(samples[i], samples[Math.Min(i + 1, samples.Count - 1)]);
+            if (current.Count == 0 || last || i % step == 0)
+                current.Add(new[] { display[i].Lat, display[i].Lon });
+        }
+        if (current.Count > 0) segments.Add(current);
+        return segments;
+    }
 }

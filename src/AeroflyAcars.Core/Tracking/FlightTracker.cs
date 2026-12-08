@@ -28,6 +28,13 @@ public sealed class FlightTracker
     public const double RollOnGroundFt = 3;
     public const double ClimbVsFpm = 300;
     public const double DescentVsFpm = -300;
+    /// <summary>
+    /// Aus dem Reiseflug wird ein Sinken erst dann zum Sinkflug (Descent), wenn es deutlich unter die Reiseflughöhe geht
+    /// oder das Ziel nahe ist. Kleinere Abweichungen sind Stufensinkflüge (Step descent) – sonst löste jede kleine
+    /// Korrektur „Sinkflug begonnen“ samt Kabinenansage aus (Testbericht AeRodri, Langstrecke FAOR–YPPH).
+    /// </summary>
+    public const double StepDescentMaxFt = 4000;
+    public const double StepDescentMinFt = 1000;
     public const double ApproachHeightFt = 3000;
     /// <summary>Unterteilung des Anflugs (Testbericht AeRodri): Initial approach beim Durchsinken von FL100,
     /// Approach bei 5.000 ft über Platz, Final approach bei 3.000 ft (<see cref="ApproachHeightFt"/>).</summary>
@@ -111,6 +118,11 @@ public sealed class FlightTracker
     private int _pendingCount;
     private DateTimeOffset _pendingSince;
     private double _pendingFromAltFt;
+    /// <summary>Höhe des aktuellen Reiseflugs (nach jedem Stufensteig-/sinkflug neu).</summary>
+    private double? _cruiseRefAltFt;
+    /// <summary>Beginn eines Stufensinkflugs im Reiseflug (Zeit und Höhe), solange er noch kein Sinkflug ist.</summary>
+    private DateTimeOffset? _stepDownSince;
+    private double _stepDownFromFt;
     private TouchdownCandidate? _candidate;
     private double _approachMinAltFt = double.MaxValue;
     private readonly HashSet<FlightEvent> _goAroundEvents = new(ReferenceEqualityComparer.Instance);
@@ -182,6 +194,13 @@ public sealed class FlightTracker
     }
 
     private double _minGsSinceLanding = double.MaxValue;
+
+    /// <summary>Missweisung je Position (positiv = Ost) für Kursangaben im Flight Log; null = rechtweisend lassen.</summary>
+    public Func<double, double, double?>? Variation { get; set; }
+
+    /// <summary>Kurs für Anzeige und Flight Log: missweisend, wenn die Variation bekannt ist.</summary>
+    public double DisplayHeading(FlightSample s) =>
+        AeroflyAcars.Core.Airports.MagneticVariation.ToMagnetic(s.HeadingDeg, Variation?.Invoke(s.Latitude, s.Longitude));
 
     public bool IsPaused { get; private set; }
     public int PauseCount { get; private set; }
@@ -279,7 +298,7 @@ public sealed class FlightTracker
                     DepartureAirport ??= _airports?.Nearest(s.Latitude, s.Longitude, DepartureAirportRadiusNm);
                     CalibrateGround(s);
                     _roll.Clear(); _rollDistFt = 0;
-                    SetPhase(FlightPhase.TakeoffRoll, s.Time, Lang.T($"Startlauf auf Kurs {s.HeadingDeg:000}°", $"Takeoff roll, heading {s.HeadingDeg:000}°"));
+                    SetPhase(FlightPhase.TakeoffRoll, s.Time, Lang.T($"Startlauf auf Kurs {DisplayHeading(s):000}°", $"Takeoff roll, heading {DisplayHeading(s):000}°"));
                 }
                 break;
 
@@ -392,6 +411,35 @@ public sealed class FlightTracker
         if (Phase == FlightPhase.Approach && target == FlightPhase.Descent)
             target = FlightPhase.Approach;
 
+        // Reiseflug: Sinken nur dann als Sinkflug werten, wenn es wirklich runter geht – sonst Stufensinkflug.
+        if (Phase == FlightPhase.Cruise)
+        {
+            // Reiseflughöhe: beim Erreichen gemerkt; begann die Aufzeichnung im Reiseflug, die höchste bisher.
+            double cruiseAlt = _cruiseRefAltFt ??= MaxAltitudeFt;
+            if (target == FlightPhase.Descent)
+            {
+                if (_stepDownSince is null) { _stepDownSince = s.Time; _stepDownFromFt = _samples.Count > 1 ? Math.Max(_samples[^2].AltitudeFt, s.AltitudeFt) : s.AltitudeFt; }
+                double drop = cruiseAlt - s.AltitudeFt;
+                double limit = Math.Clamp(0.2 * (cruiseAlt - groundRef), StepDescentMinFt, StepDescentMaxFt);
+                if (drop < limit && !NearDestination(s, groundRef)) target = FlightPhase.Cruise;
+            }
+            else if (target == FlightPhase.Cruise && _stepDownSince is not null && Math.Abs(s.VerticalSpeedFpm) < ClimbVsFpm)
+            {
+                // Wieder in der Waagerechten: Stufensinkflug abgeschlossen.
+                if (++_stepLevelCount >= PhaseConfirmSamples)
+                {
+                    if (_stepDownFromFt - s.AltitudeFt >= 500)
+                    {
+                        Milestone(_stepDownSince.Value, Lang.T($"Stufensinkflug von {FormatAltitude(_stepDownFromFt)} auf {FormatAltitude(s.AltitudeFt)}",
+                            $"Step descent from {FormatAltitude(_stepDownFromFt)} to {FormatAltitude(s.AltitudeFt)}"));
+                        _cruiseRefAltFt = s.AltitudeFt;
+                    }
+                    _stepDownSince = null;
+                    _stepLevelCount = 0;
+                }
+            }
+        }
+
         if (target == Phase)
         {
             _pendingPhase = null;
@@ -430,6 +478,8 @@ public sealed class FlightTracker
         }
         else if (target == FlightPhase.Descent)
         {
+            // Begann das Sinken schon als vermeintlicher Stufensinkflug, zählt dessen Anfang.
+            if (_stepDownSince is { } since && since < _pendingSince) { _pendingSince = since; _pendingFromAltFt = _stepDownFromFt; }
             string from = FormatAltitude(_pendingFromAltFt);
             text = Lang.T($"Sinkflug ab {from} begonnen", $"Descent started from {from}");
         }
@@ -445,10 +495,23 @@ public sealed class FlightTracker
         }
 
         _pendingPhase = null;
+        _stepDownSince = null;
+        _stepLevelCount = 0;
         if (target == FlightPhase.Approach) _approachMinAltFt = s.AltitudeFt;
+        if (target == FlightPhase.Cruise) _cruiseRefAltFt = s.AltitudeFt;
         SetPhase(target, _pendingSince, text);
         if (goAround) _goAroundEvents.Add(_events[^1]);
     }
+
+    private int _stepLevelCount;
+
+    /// <summary>
+    /// Ziel nahe genug für den eigentlichen Sinkflug (rund 3,5 NM je 1.000 ft über dem Platz plus Reserve) – nur mit
+    /// Flugplan bekannt.
+    /// </summary>
+    private bool NearDestination(FlightSample s, double groundRef) =>
+        Plan is { DestinationLatitude: { } lat, DestinationLongitude: { } lon }
+        && Geo.DistanceNm(s.Latitude, s.Longitude, lat, lon) < (s.AltitudeFt - groundRef) / 1000 * 3.5 + 30;
 
     /// <summary>Im Sinkflug: „Initial approach“ beim Durchsinken von FL100, „Approach“ bei 5.000 ft über Platz.</summary>
     private void LogApproachMilestones(FlightSample s, double groundRef)
@@ -759,7 +822,7 @@ public sealed class FlightTracker
         _lastOnGround = s.Time;
         _minGsSinceLanding = double.MaxValue;
         _roll.Clear(); _rollDistFt = 0;
-        SetPhase(FlightPhase.TakeoffRoll, s.Time, Lang.T($"Erneuter Startlauf auf Kurs {s.HeadingDeg:000}°", $"New takeoff roll, heading {s.HeadingDeg:000}°"));
+        SetPhase(FlightPhase.TakeoffRoll, s.Time, Lang.T($"Erneuter Startlauf auf Kurs {DisplayHeading(s):000}°", $"New takeoff roll, heading {DisplayHeading(s):000}°"));
     }
 
     /// <summary>
