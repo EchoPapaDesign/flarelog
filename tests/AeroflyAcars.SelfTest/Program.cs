@@ -1303,6 +1303,66 @@ t.Test("Startlauf auf ansteigender Bahn: Abheben erst beim Steigen, mit Geschwin
     t.True(liftoff!.Text.Contains("8"), "Pitch beim Abheben im Text: " + liftoff.Text);
 });
 
+t.Test("Reiseflug: Stufensinkflug ist kein Sinkflug – erst deutliches Sinken (Langstrecke, beta.10)", () =>
+{
+    var tracker = new FlightTracker();
+    var b = new SampleBuilder();
+    var start = new DateTimeOffset(2026, 12, 8, 7, 0, 0, TimeSpan.Zero);
+    double lat = -26.0, alt = 37000;
+    int sec = 0;
+    void Step(double vsFpm)
+    {
+        lat -= 450 / 3600.0 / 60.0;
+        alt += vsFpm / 60.0;
+        var smp = b.Add(new GpsMessage("T", 30.0, lat, Math.Round(alt / Geo.FeetPerMeter, 1), 180, 450 / Geo.KnotsPerMeterPerSecond),
+            start.AddSeconds(++sec));
+        if (smp is not null) tracker.Add(smp);
+    }
+    for (int i = 0; i < 40; i++) Step(0);                 // Reiseflug FL370 (Aufzeichnung im Flug begonnen)
+    for (int i = 0; i < 20; i++) Step(-400);              // kleine Korrektur: −130 ft
+    for (int i = 0; i < 30; i++) Step(0);
+    t.True(!tracker.Events.Any(e => e.PhaseChange && e.Phase == FlightPhase.Descent), "kleine Korrektur ist kein Sinkflug");
+    while (alt > 35000) Step(-1000);                      // Stufensinkflug auf FL350
+    for (int i = 0; i < 60; i++) Step(0);
+    t.True(!tracker.Events.Any(e => e.PhaseChange && e.Phase == FlightPhase.Descent), "Stufensinkflug ist kein Sinkflug");
+    t.Equal(FlightPhase.Cruise, tracker.Phase);
+    t.True(tracker.Events.Any(e => e.Milestone && (e.Text.Contains("Step descent") || e.Text.Contains("Stufensinkflug"))), "Stufensinkflug im Flight Log");
+    var descentStart = start.AddSeconds(sec + 1);
+    while (alt > 28000) Step(-2000);                      // eigentlicher Sinkflug
+    var d = tracker.Events.FirstOrDefault(e => e.PhaseChange && e.Phase == FlightPhase.Descent);
+    t.True(d is not null, "Sinkflug erkannt");
+    t.True(Math.Abs((d!.Time - descentStart).TotalSeconds) <= 3, "Sinkflug ab Beginn des Sinkens: " + d.Time.ToString("HH:mm:ss"));
+    t.True(d.Text.Contains("35"), "ab FL350: " + d.Text);
+});
+
+t.Test("Spur: Zeitsprung teilt die Linie, kein Strich quer über die Karte", () =>
+{
+    var t0 = new DateTimeOffset(2026, 12, 8, 7, 0, 0, TimeSpan.Zero);
+    var list = new List<FlightSample>();
+    for (int i = 0; i < 10; i++) list.Add(new FlightSample(t0.AddSeconds(i), -26 - i * 0.002, 30, 37000, 450, 180, 180, 0, 0, 0));
+    for (int i = 0; i < 10; i++) list.Add(new FlightSample(t0.AddSeconds(10 + i), -28 - i * 0.002, 32, 37000, 450, 180, 180, 0, 0, 0));
+    var segs = TrackSmoothing.Segments(list);
+    t.Equal(2, segs.Count);
+    t.True(!TrackSmoothing.IsJump(list[0], list[1]), "normaler Abstand ist kein Sprung");
+});
+
+t.Test("Magnetischer Kurs: Missweisung aus den Funkfeuern (Ost positiv)", () =>
+{
+    const string csv = """
+"id","filename","ident","name","type","frequency_khz","latitude_deg","longitude_deg","elevation_ft","iso_country","dme_frequency_khz","dme_channel","dme_latitude_deg","dme_longitude_deg","dme_elevation_ft","slaved_variation_deg","magnetic_variation_deg","usageType","power","associated_airport"
+1,"x","JSV","Johannesburg","VOR-DME",115200,-26.13,28.24,5500,"ZA",,,,,,,-20.5,"BOTH","HIGH","FAOR"
+2,"y","PRT","Pretoria","VOR",114700,-25.75,28.20,4000,"ZA",,,,,,,-20.1,"BOTH","HIGH",
+3,"z","FFM","Frankfurt","VOR-DME",114200,50.05,8.64,300,"DE",,,,,,,3.2,"BOTH","HIGH","EDDF"
+""";
+    var mv = AeroflyAcars.Core.Airports.MagneticVariation.Parse(new StringReader(csv));
+    t.Equal(3, mv.Count);
+    var v = mv.At(-26.0, 28.2)!.Value;
+    t.Range(v, -20.6, -20.0, "Variation Johannesburg");
+    t.Equal(143.0, Math.Round(AeroflyAcars.Core.Airports.MagneticVariation.ToMagnetic(123, -20)));
+    t.Equal(357.0, Math.Round(AeroflyAcars.Core.Airports.MagneticVariation.ToMagnetic(0, 3)));
+    t.True(mv.At(-40.0, 80.0) is null, "mitten im Indischen Ozean: keine Variation");
+});
+
 t.Test("Anflug unterteilt: Initial approach bei FL100, Approach bei 5.000 ft über Platz", () =>
 {
     var tracker = new FlightTracker();

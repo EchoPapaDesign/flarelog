@@ -9,12 +9,23 @@ public static class AirportDataLoader
 {
     public const string SourceUrl = "https://davidmegginson.github.io/ourairports-data/airports.csv";
     public const string RunwaysUrl = "https://davidmegginson.github.io/ourairports-data/runways.csv";
+    public const string NavaidsUrl = "https://davidmegginson.github.io/ourairports-data/navaids.csv";
     public static readonly TimeSpan MaxAge = TimeSpan.FromDays(30);
 
     public static string Folder => AppPaths.Cache;
 
     public static string DefaultPath => Path.Combine(Folder, "airports.csv");
     public static string RunwaysPath => Path.Combine(Folder, "runways.csv");
+    public static string NavaidsPath => Path.Combine(Folder, "navaids.csv");
+
+    /// <summary>Funkfeuer-Liste für die Missweisung (magnetischer Kurs).</summary>
+    public static async Task<MagneticVariation?> LoadVariationAsync(HttpClient? http = null, CancellationToken cancellationToken = default)
+    {
+        var (ok, _) = await EnsureFileAsync(NavaidsUrl, NavaidsPath, "magnetic_variation_deg", http, cancellationToken).ConfigureAwait(false);
+        if (!ok) return null;
+        try { return MagneticVariation.LoadCsv(NavaidsPath); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
+    }
 
     /// <returns>Datenbank (oder null) und eine Meldung für die Konsole.</returns>
     public static async Task<(AirportDatabase? Database, string Message)> LoadAsync(

@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.9.0-beta.11 – Stufenflüge, magnetischer Kurs, Spur nach Zeitsprung, Mac-Fenster
+
+- **Stufensinkflug statt Sinkflug:** Im Reiseflug löste schon eine kleine Abweichung nach unten „Sinkflug begonnen“
+  samt Kabinenansage aus – auf Langstrecken mitten über dem Ozean. Jetzt gilt erst deutliches Sinken (bis zu 4.000 ft
+  unter der Reiseflughöhe) oder die Nähe zum Ziel als Sinkflug; kleinere Wechsel stehen als „Stufensinkflug von FL370
+  auf FL350“ im Flight Log. Der Sinkflug beginnt im Log dort, wo das Sinken wirklich anfing.
+- **Magnetischer Kurs:** Anzeige und Flight Log („Startlauf auf Kurs …“) zeigen den missweisenden Kurs wie im
+  Cockpit. Die Missweisung kommt aus der Funkfeuer-Liste von OurAirports; fern von Funkfeuern bleibt der rechtweisende
+  Kurs, dann steht „Kurs (rw)“ dran.
+- **Spur nach Zeitsprung:** Springt das Flugzeug (Time skip, Slew), beginnt die grüne Linie neu – keine Verbindungs-
+  linien mehr quer über die Karte. Auch im Logbuch.
+- **Mac: feste Fenstergröße** (1200 × 750, nicht mehr veränderbar) und **dunkle Titelleiste** passend zur Oberfläche
+- **Flugzeug-Symbol** auf der Karte mit runder Nase und Triebwerken
+
 ## 0.9.0-beta.10 – Einrichtungs-Check und Support-Paket
 
 - **Einrichtungs-Check:** Kommen nach dem Start keine Daten von Aerofly an, zeigt Flarelog Schritt für Schritt, wo man

@@ -330,7 +330,7 @@ public static class MapPage
       <div class="stat"><label>Höhe</label><b id="alt" class="num">–</b></div>
       <div class="stat"><label>Groundspeed</label><b id="gs" class="num">–</b></div>
       <div class="stat"><label>Vertikal</label><b id="vs" class="num">–</b></div>
-      <div class="stat"><label>Kurs (rw)</label><b id="hdg" class="num">–</b></div>
+      <div class="stat"><label id="hdgLabel">Kurs (mw)</label><b id="hdg" class="num">–</b></div>
       <div class="stat"><label>Air Time</label><b id="air" class="num">–</b></div>
       <div class="stat"><label>DTG</label><b id="dtg" class="num">–</b></div>
     </div>
@@ -659,6 +659,7 @@ const EN = {
 "Höhe": "Altitude",
 "Vertikal": "Vertical",
 "Kurs (rw)": "Heading (T)",
+"Kurs (mw)": "Heading (M)",
 "Simulator pausiert": "Simulator paused",
 "Flugzeug folgen": "Follow aircraft",
 "Aufzeichnung beenden und Bericht speichern": "Stop recording and save the report",
@@ -923,8 +924,11 @@ function planeIcon(hdg) {
   return L.divIcon({
     className: '', iconSize: [36, 36], iconAnchor: [18, 18],
     html: `<svg width="36" height="36" viewBox="-18 -18 36 36" style="transform: rotate(${hdg}deg)">
-      <path d="M0,-16 L2.4,-6 L15,1.5 L15,4.5 L2.4,1.5 L1.8,10 L6,13 L6,15.5 L0,14 L-6,15.5 L-6,13 L-1.8,10 L-2.4,1.5 L-15,4.5 L-15,1.5 L-2.4,-6 Z"
-        fill="#ffffff" stroke="#0c0e11" stroke-width="1.2"/></svg>`
+      <path d="M0,-16.8 C1.4,-16.8 2.1,-15.2 2.1,-13 L2.1,-5.2 L15.8,2 L15.8,4.3 L2.1,0.6 L1.7,9.6 L6.6,13.2 L6.6,15.1
+        L0.9,13.8 L0,15.8 L-0.9,13.8 L-6.6,15.1 L-6.6,13.2 L-1.7,9.6 L-2.1,0.6 L-15.8,4.3 L-15.8,2 L-2.1,-5.2 L-2.1,-13
+        C-2.1,-15.2 -1.4,-16.8 0,-16.8 Z" fill="#ffffff" stroke="#0c0e11" stroke-width="1.1" stroke-linejoin="round"/>
+      <rect x="5.3" y="-1.6" width="2.4" height="4.2" rx="1.1" fill="#ffffff" stroke="#0c0e11" stroke-width="0.9"/>
+      <rect x="-7.7" y="-1.6" width="2.4" height="4.2" rx="1.1" fill="#ffffff" stroke="#0c0e11" stroke-width="0.9"/></svg>`
   });
 }
 
@@ -1430,7 +1434,9 @@ async function tick() {
     arrow.className = vs > 100 ? 'up' : vs < -100 ? 'down' : '';
     arrow.textContent = (vs > 100 ? '▲ ' : vs < -100 ? '▼ ' : '') + `${de(vs)} fpm`;
     $('vs').appendChild(arrow);
-    $('hdg').textContent = `${String(Math.round(p.hdg) % 360).padStart(3, '0')}°`;
+    const hd = p.hdgMag ?? p.hdg;
+    $('hdg').textContent = `${String(Math.round(hd) % 360).padStart(3, '0')}°`;
+    $('hdgLabel').textContent = p.hdgIsMag === false ? t('Kurs (rw)') : t('Kurs (mw)');
   }
   $('dtg').textContent = s.progress ? `${de(s.progress.dtgNm)} nm` : '–';
   airBase = s.airTimeSec == null ? null
@@ -1493,7 +1499,7 @@ async function tick() {
     });
     if (!p) map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
   }
-  trackLine.setLatLngs(s.track);
+  trackLine.setLatLngs(s.track);   // Abschnitte: an Sprüngen (Time skip) keine Verbindungslinie
   if (p) {
     const pos = [p.lat, p.lon];
     if (!marker) marker = L.marker(pos, { icon: planeIcon(p.hdg), zIndexOffset: 1000 }).addTo(map);
@@ -1652,9 +1658,10 @@ async function openFlight(id) {
   lbMap.invalidateSize();
   if (lbLayer) lbLayer.remove();
   lbLayer = L.layerGroup().addTo(lbMap);
-  const pts = f.track.map(p => [p[0], p[1]]);
+  const segs = f.track.map(seg => seg.map(p => [p[0], p[1]])).filter(seg => seg.length);
+  const pts = segs.flat();
   if (pts.length > 1) {
-    const line = L.polyline(pts, { color: '#3fd68a', weight: 3, opacity: .9 }).addTo(lbLayer);
+    const line = L.polyline(segs, { color: '#3fd68a', weight: 3, opacity: .9 }).addTo(lbLayer);
     [[pts[0], e.origin], [pts[pts.length - 1], e.destination]].forEach(([pos, name]) => {
       const m = L.circleMarker(pos, { radius: 6, color: '#111', fillColor: '#f05a5a', fillOpacity: 1, weight: 1.5 }).addTo(lbLayer);
       if (name) m.bindTooltip(name, { permanent: true, direction: 'bottom', className: 'wpt-label apt' });

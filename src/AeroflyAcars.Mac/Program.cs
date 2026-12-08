@@ -73,7 +73,7 @@ static void RunWindow(AcarsEngine engine, string url, Action<string> log)
     else
         window.Center();
     window
-        .SetResizable(true)
+        .SetResizable(false)   // feste Größe – die Anordnung ist für genau diese Größe gemacht
         .SetContextMenuEnabled(false)
         .SetDevToolsEnabled(false)
         // Die Oberfläche meldet externe Links („open:https://…“) – die öffnen im normalen Browser.

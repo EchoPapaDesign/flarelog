@@ -55,6 +55,8 @@ public sealed class AcarsEngine : IDisposable
     private DateTimeOffset? _lastReceived;
     /// <summary>Läuft Aerofly gerade? Alle 3 s geprüft – für den Einrichtungs-Check.</summary>
     private volatile bool _aeroflyRunning;
+    /// <summary>Missweisung aus der Funkfeuer-Liste (für den magnetischen Kurs); null, solange nicht geladen.</summary>
+    private volatile MagneticVariation? _variation;
     private string? _source;
     private bool _reportSaved;
     /// <summary>Datei (ohne Endung) des laufenden Flugs – die Zwischensicherung und der fertige Bericht nutzen dieselbe.</summary>
@@ -213,6 +215,7 @@ public sealed class AcarsEngine : IDisposable
         _runways = runways;
         _runwaysProxy.Database = runways;
         AddNotice(runwayMessage);
+        _variation = await AirportDataLoader.LoadVariationAsync().ConfigureAwait(false);
         await ApplyConditionsAsync().ConfigureAwait(false);
     }
 
@@ -253,6 +256,7 @@ public sealed class AcarsEngine : IDisposable
         var tracker = new FlightTracker(_plan, Settings.DestinationElevationFt, _airports, _runwaysProxy)
         {
             KeepTrackingAfterArrival = !Settings.AutoFinish,
+            Variation = (lat, lon) => _variation?.At(lat, lon),
         };
         var cues = new CabinCues();
         _cabinCues = cues;
@@ -1444,6 +1448,13 @@ public sealed class AcarsEngine : IDisposable
         }
     }
 
+    private static bool TrackJump(TrackPoint a, TrackPoint b)
+    {
+        double dt = Math.Max(1, (b.Time - a.Time).TotalSeconds);
+        double nm = Geo.DistanceNm(a.Latitude, a.Longitude, b.Latitude, b.Longitude);
+        return nm > 2 && nm > Math.Max(a.GroundSpeedKt, b.GroundSpeedKt) * dt / 3600 * 3 + 1;
+    }
+
     /// <summary>Logbuch: ein Flug mit Spur und Ablauf für die Detailansicht.</summary>
     public ActionResult LogbookFlight(string? id)
     {
@@ -1451,8 +1462,17 @@ public sealed class AcarsEngine : IDisposable
         if (r is null) return new ActionResult(false, L("Flug nicht gefunden.", "Flight not found."));
         // Für die Karte reichen höchstens 2.000 Punkte; erster und letzter bleiben immer.
         int step = Math.Max(1, (int)Math.Ceiling(r.Track.Count / 2000.0));
-        var track = r.Track.Where((p, i) => i % step == 0 || i == r.Track.Count - 1)
-            .Select(p => new[] { Math.Round(p.Latitude, 5), Math.Round(p.Longitude, 5), Math.Round(p.AltitudeFt) }).ToList();
+        // In Abschnitten: an Sprüngen (Time skip, Slew) keine Linie quer über die Karte.
+        var track = new List<List<double[]>>();
+        List<double[]>? seg = null;
+        for (int i = 0; i < r.Track.Count; i++)
+        {
+            var p = r.Track[i];
+            bool jump = i > 0 && TrackJump(r.Track[i - 1], p);
+            if (seg is null || jump) track.Add(seg = new List<double[]>());
+            bool keep = i % step == 0 || i == r.Track.Count - 1 || jump || (i + 1 < r.Track.Count && TrackJump(p, r.Track[i + 1]));
+            if (keep || seg.Count == 0) seg.Add(new[] { Math.Round(p.Latitude, 5), Math.Round(p.Longitude, 5), Math.Round(p.AltitudeFt) });
+        }
         var a = r.Analysis;
         return new ActionResult(true, "", Data: new
         {
@@ -1649,13 +1669,8 @@ public sealed class AcarsEngine : IDisposable
             var plan = _plan;
             var samples = tracker.Samples;
             var s = tracker.LastSample ?? _waitingSample;
-            // Am Boden geglättet: Aerofly rundet die Position grob, die Rollspur wäre sonst eine Treppe.
-            var display = TrackSmoothing.ForDisplay(samples);
-            int step = Math.Max(1, display.Count / 1500);
-            var track = new List<double[]>(display.Count / step + 2);
-            for (int i = 0; i < display.Count; i += step)
-                track.Add(new[] { display[i].Lat, display[i].Lon });
-            if (display.Count > 0) track.Add(new[] { display[^1].Lat, display[^1].Lon });
+            // Am Boden geglättet (Aerofly rundet die Position grob), an Sprüngen (Time skip, Slew) in Abschnitte geteilt.
+            var track = TrackSmoothing.Segments(samples);
 
             var now = DateTimeOffset.UtcNow;
             bool connected = IsConnectedLocked();
@@ -1769,7 +1784,9 @@ public sealed class AcarsEngine : IDisposable
                     altFt = s.AltitudeFt,
                     gsKt = s.GroundSpeedKt,
                     vsFpm = s.VerticalSpeedFpm,
-                    hdg = s.HeadingDeg,
+                    hdg = s.HeadingDeg,                       // rechtweisend – fürs Flugzeug-Symbol auf der Karte
+                    hdgMag = tracker.DisplayHeading(s),       // missweisend – für die Anzeige
+                    hdgIsMag = _variation?.At(s.Latitude, s.Longitude) is not null,
                 },
                 airTimeSec,
                 progress = progress is null ? null : new

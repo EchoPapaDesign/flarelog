@@ -1,5 +1,19 @@
 # Changes
 
+## 0.9.0-beta.11 – Step flights, magnetic heading, track after time skip, Mac window
+
+- **Step descent instead of descent:** in cruise, even a small deviation downwards triggered "Descent started" and
+  the cabin announcement – on long-haul flights in the middle of the ocean. Now only a clear descent (up to 4,000 ft
+  below cruise) or being near the destination counts as the descent; smaller changes appear as "Step descent from
+  FL370 to FL350" in the flight log. The descent starts in the log where the sinking really began.
+- **Magnetic heading:** display and flight log ("Takeoff roll, heading …") show the magnetic heading as in the
+  cockpit. The variation comes from the OurAirports navaid list; far from any navaid the true heading stays, labelled
+  "Heading (T)".
+- **Track after time skip:** if the aircraft jumps (time skip, slew), the green line starts anew – no more connecting
+  lines across the map. Also in the logbook.
+- **Mac: fixed window size** (1200 × 750, no resizing) and a **dark title bar** matching the app
+- **Aircraft symbol** on the map with a rounded nose and engines
+
 ## 0.9.0-beta.10 – Setup check and support package
 
 - **Setup check:** if no data arrives from Aerofly after starting, Flarelog shows step by step where to turn on
