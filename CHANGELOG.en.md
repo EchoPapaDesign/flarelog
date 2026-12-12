@@ -2,6 +2,12 @@
 
 ## 0.9.0-beta.13 – Flight operations check, runway landing, announcements on demand
 
+> **Important – cabin announcements no longer play automatically.** From this version on, Flarelog does not play any
+> announcement by itself. Like the PA panel in the cockpit, you pick the announcement yourself: **"Announcements"
+> button at the bottom left of the map** → click the announcement (also "Stop announcement" there). If you want the
+> announcements automatic as before: **Settings → Cabin announcements** → choose "Automatic" for each announcement.
+> Each of the seven announcements can also be set to "Off" – e.g. for the Ju 52 or a Cessna.
+
 - **Flight operations check:** After landing, Flarelog checks the flight the way airline flight data monitoring does
   and shows a rating in words ("clean", "minor deviations", "significant deviations") with the individual items: bank
   angle above 30° or 45°, sink rate above 1,000 ft/min below 1,000 ft, approach not stabilised below 500 ft (bank above
@@ -14,10 +20,6 @@
   and runway left from 30 kt. Runway data from OurAirports; checked against real Aerofly flights (centreline offset
   usually 1–3 m).
 - Both appear in the landing panel, the logbook and the text report. Older reports stay unchanged.
-- **Cabin announcements on demand:** Like the PA panel in the cockpit, you now choose which announcement plays – via
-  "Announcements" at the bottom left of the map, with "Stop announcement". This is the new default. In the settings,
-  each of the seven announcements can be set to "Automatic" (as before, in the matching flight phase), "On demand" or
-  "Off" – e.g. for the Ju 52 or a Cessna without cabin announcements.
 - **Low-level sightseeing flights:** The flight log kept switching between "Final approach started" and "Climb from …"
   on gentle ups and downs. It now only switches after at least 300 ft of altitude change; time and altitude in the log
   count from the highest or lowest point.
