@@ -695,6 +695,39 @@ t.Test("Höhenmesser verstellt (Aerofly sendet die angezeigte Höhe): Sprung wir
     t.Near(1630, last!.AltitudeFt, 1);
 });
 
+t.Test("Kabinenansagen: Standard auf Knopfdruck, pro Ansage einstellbar, übersteht Speichern", () =>
+{
+    var st = new AeroflyAcars.Runtime.AcarsSettings();
+    foreach (var cue in CabinCues.All) t.Equal(AeroflyAcars.Runtime.AcarsSettings.CabinModeManual, st.CabinMode(cue));
+    st.CabinModes[CabinCues.CruiseAltitude] = "auto";
+    st.CabinModes[CabinCues.AfterTouchdown] = "off";
+    st.CabinModes[CabinCues.WelcomeOnboard] = "quatsch";
+    var json = System.Text.Json.JsonSerializer.Serialize(st, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    var back = System.Text.Json.JsonSerializer.Deserialize<AeroflyAcars.Runtime.AcarsSettings>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+    t.Equal("auto", back.CabinMode(CabinCues.CruiseAltitude));
+    t.Equal("off", back.CabinMode(CabinCues.AfterTouchdown));
+    t.Equal("manual", back.CabinMode(CabinCues.WelcomeOnboard));   // Unsinn gilt als Standard
+});
+
+t.Test("Rundflug in geringer Höhe (Ju 52 über Lugano): kein ständiger Wechsel zwischen Steigflug und Endanflug", () =>
+{
+    var tracker = new FlightTracker(null, 915);   // LSZA
+    var b = new SampleBuilder();
+    var start = new DateTimeOffset(2026, 12, 12, 21, 5, 0, TimeSpan.Zero);
+    double lat = 46.0, alt = 2050;
+    for (int i = 0; i < 600; i++)
+    {
+        // Leichtes Auf und Ab (±150 ft, alle 40 s) bei 100 kt um 1.100–1.400 ft über dem Platz
+        double a = alt + 150 * Math.Sin(i * 2 * Math.PI / 40);
+        lat += 100 / 3600.0 / 60.0;
+        var smp = b.Add(new GpsMessage("T", 8.91, lat, a / Geo.FeetPerMeter, 0, 100 / Geo.KnotsPerMeterPerSecond), start.AddSeconds(i));
+        if (smp is not null) tracker.Add(smp);
+    }
+    int flips = tracker.Events.Count(e => e.PhaseChange && e.Phase is FlightPhase.Climb or FlightPhase.Approach);
+    t.Range(flips, 0, 1, "Wechsel Steigflug/Endanflug");
+    t.Equal(0, tracker.GoArounds);
+});
+
 t.Test("Platzrunde: Sinken und Steigen hoch über dem Platz ist kein Durchstarten", () =>
 {
     var tracker = new FlightTracker(null, 800);

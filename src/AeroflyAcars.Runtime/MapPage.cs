@@ -90,6 +90,22 @@ public static class MapPage
   .follow { position: absolute; right: 12px; bottom: 26px; z-index: 500; background: var(--panel2); border: 1px solid var(--line);
     border-radius: 6px; padding: 6px 10px; color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
   .follow.on { color: var(--accent); border-color: var(--accent); }
+  /* Ansagen-Panel (wie ein PA-Panel im Cockpit): Knopf unten links auf der Karte, darüber die Liste */
+  .pabtn { right: auto; left: 12px; display: none; }
+  .pabtn.open { color: var(--text); border-color: var(--muted); }
+  .pamenu { position: absolute; left: 12px; bottom: 62px; z-index: 600; width: 240px; display: none;
+    background: rgba(18,21,26,.97); border: 1px solid var(--line); border-radius: 10px; padding: 10px;
+    box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+  .pamenu.show { display: block; }
+  .pamenu .patitle { font-size: 11px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; margin: 0 2px 8px; }
+  .pamenu button { display: flex; justify-content: space-between; align-items: center; width: 100%; text-align: left;
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px;
+    margin-bottom: 5px; font: inherit; font-size: 13px; cursor: pointer; }
+  .pamenu button:hover { border-color: var(--accent); }
+  .pamenu button small { color: var(--dim); font-size: 11px; }
+  .pamenu button.stop { justify-content: center; color: var(--warn); margin: 8px 0 0; }
+  .cuegrid { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin-top: 10px; }
+  .cuegrid span { font-size: 13px; }
   /* Einrichtungs-Check: erscheint, solange noch nie Daten von Aerofly angekommen sind */
   .setupcard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 650; width: min(520px, 90%);
     background: rgba(18,21,26,.97); border: 1px solid var(--line); border-radius: 12px; padding: 18px 22px;
@@ -354,6 +370,8 @@ public static class MapPage
         <div id="toastRating" class="t3">–</div>
       </div>
       <div id="follow" class="follow on">Flugzeug folgen</div>
+      <div id="paBtn" class="follow pabtn" title="Kabinenansagen">Ansagen</div>
+      <div id="paMenu" class="pamenu"></div>
       <div id="setupCard" class="setupcard">
         <h3>Flarelog einrichten <button class="btn" id="btnSetupHide">Ausblenden</button></h3>
         <div class="setup-status"><span id="setupAerofly" class="dotline"><i></i><span>Aerofly FS 4 läuft</span></span>
@@ -450,10 +468,13 @@ public static class MapPage
     <hr>
     <div class="field">
       <label>Kabinenansagen</label>
-      <label class="check"><input type="checkbox" id="setCabin"> Ansagen in den Flugphasen abspielen</label>
+      <label class="check"><input type="checkbox" id="setCabin"> Kabinenansagen einschalten</label>
       <div class="row" style="margin-top:10px;align-items:center"><span class="hint" style="margin:0;white-space:nowrap">Kabinenbesatzung</span>
         <select id="setPack"><option value="">Standard</option></select></div>
       <div class="hint" id="packInfo" style="word-break:normal"></div>
+      <div class="cuegrid" id="cueModes"></div>
+      <div class="hint" style="word-break:normal">Auf Knopfdruck: Du wählst die Ansage selbst über „Ansagen“ unten links auf der
+        Karte – wie am PA-Panel im Cockpit. Automatisch: Flarelog spielt sie in der passenden Flugphase. Aus: nie.</div>
       <div class="row" style="margin-top:10px"><button class="btn" id="btnCabinTest">Ansage testen</button>
         <button class="btn" id="btnSoundFolder">Sound-Ordner öffnen</button>
         <button class="btn" id="btnSoundRestore">Standard wiederherstellen</button></div>
@@ -660,6 +681,19 @@ const $ = id => document.getElementById(id);
 // Sprache: Texte stehen auf Deutsch im Code, EN übersetzt sie (Schlüssel = deutscher Text, Platzhalter {0}, {1}).
 let LANG = 'de';
 const EN = {
+"Begrüßung": "Welcome on board",
+"Sicherheitseinweisung": "Safety briefing",
+"Steigflug-Ansage": "Climb announcement",
+"Reiseflughöhe": "Cruise altitude",
+"Sinkflug-Ansage": "Descent announcement",
+"Nach der Landung": "After landing",
+"auto": "auto",
+"Ansage stoppen": "Stop announcement",
+"Auf Knopfdruck": "On demand",
+"Automatisch": "Automatic",
+"Aus": "Off",
+"Ansagen": "Announcements",
+"Auf Knopfdruck: Du wählst die Ansage selbst über „Ansagen“ unten links auf der Karte – wie am PA-Panel im Cockpit. Automatisch: Flarelog spielt sie in der passenden Flugphase. Aus: nie.": "On demand: you pick the announcement yourself via “Announcements” at the bottom left of the map – like the PA panel in the cockpit. Automatic: Flarelog plays it in the matching flight phase. Off: never.",
 "Wetter: METAR und TAF": "Weather: METAR and TAF",
 "Airline (Buchungen)": "Airline (bookings)",
 "Berichtsordner öffnen": "Open report folder",
@@ -785,7 +819,7 @@ const EN = {
 "Ablauf": "Flight log",
 "Version {0} ist verfügbar – Details unter Einstellungen.": "Version {0} is available – details under Settings.",
 "Kabinenansagen": "Cabin announcements",
-"Ansagen in den Flugphasen abspielen": "Play announcements during the flight phases",
+"Kabinenansagen einschalten": "Enable cabin announcements",
 "Ansage testen": "Test announcement",
 "Begrüßung, Sicherheitseinweisung, Steig-, Reise- und Sinkflug, nach der Landung. Soundpack von AeRodri (RealFlightOps).": "Welcome, safety briefing, climb, cruise and descent, after landing. Soundpack by AeRodri (RealFlightOps).",
 "Flugberichte": "Flight reports",
@@ -1042,6 +1076,7 @@ function openSettings() {
     $('setSbAuto').checked = st.loadSimBriefOnStart;
     $('setVoice').checked = st.voice;
     $('setCabin').checked = st.cabin;
+    fillCueModes(st);
     loadPacks();
     $('setManualStart').checked = st.manualStart;
     $('setCabinVol').value = st.cabinVolume ?? 100;
@@ -1379,6 +1414,7 @@ async function tickInner() {
     const r = await fetch(wantFull ? '/api/state' : `/api/state?known=${trackKnown}&tid=${trackId}`, { cache: 'no-store' });
     s = await r.json();
     lastState = s;
+    updatePa(s.settings);
     if (s.settings && s.settings.lang) applyLang(s.settings.lang);
     if (!newsChecked && s.settings) { newsChecked = true; if (s.settings.showNews) openNews(); }
   } catch (e) {
@@ -1587,6 +1623,48 @@ setInterval(() => {
   $('air').textContent = fmtDur(airBase.sec + extra);
 }, 250);
 
+// ---------- Kabinenansagen auf Knopfdruck ----------
+const CUE_NAMES = {
+  'Welcome_Onboard.wav': 'Begrüßung', 'Pushback_Start.wav': 'Pushback', 'Safety_Briefing.wav': 'Sicherheitseinweisung',
+  'Climbing_Message.wav': 'Steigflug-Ansage', 'Cruise_Altitude.wav': 'Reiseflughöhe', 'Descending_Start.wav': 'Sinkflug-Ansage',
+  'After_Touchdown.wav': 'Nach der Landung',
+};
+const cueName = c => t(CUE_NAMES[c] || c.replace(/\.wav$/i, '').replace(/_/g, ' '));
+let paKey = null;
+function updatePa(st) {
+  const cues = st && st.cabin && Array.isArray(st.cabinCues) ? st.cabinCues.filter(c => c.mode !== 'off') : [];
+  $('paBtn').style.display = cues.length ? 'block' : 'none';
+  if (!cues.length) { $('paMenu').classList.remove('show'); $('paBtn').classList.remove('open'); }
+  const key = LANG + JSON.stringify(cues);
+  if (key === paKey) return;
+  paKey = key;
+  const m = $('paMenu'); m.innerHTML = '';
+  const title = document.createElement('div'); title.className = 'patitle'; title.textContent = t('Kabinenansagen'); m.appendChild(title);
+  cues.forEach(c => {
+    const b = document.createElement('button');
+    const n = document.createElement('span'); n.textContent = cueName(c.cue); b.appendChild(n);
+    if (c.mode === 'auto') { const sm = document.createElement('small'); sm.textContent = t('auto'); b.appendChild(sm); }
+    b.onclick = () => post('/api/cabin-play', { cue: c.cue });
+    m.appendChild(b);
+  });
+  const stop = document.createElement('button'); stop.className = 'stop'; stop.textContent = t('Ansage stoppen');
+  stop.onclick = () => post('/api/cabin-stop');
+  m.appendChild(stop);
+}
+$('paBtn').onclick = () => { const open = $('paMenu').classList.toggle('show'); $('paBtn').classList.toggle('open', open); };
+map.on('click', () => { $('paMenu').classList.remove('show'); $('paBtn').classList.remove('open'); });
+function fillCueModes(st) {
+  const g = $('cueModes'); g.innerHTML = '';
+  (st.cabinCues || []).forEach(c => {
+    const n = document.createElement('span'); n.textContent = cueName(c.cue);
+    const sel = document.createElement('select');
+    [['manual', t('Auf Knopfdruck')], ['auto', t('Automatisch')], ['off', t('Aus')]].forEach(([v, txt]) => {
+      const o = document.createElement('option'); o.value = v; o.textContent = txt; if (c.mode === v) o.selected = true; sel.appendChild(o);
+    });
+    sel.onchange = () => post('/api/settings', { cabinModes: { [c.cue]: sel.value } });
+    g.append(n, sel);
+  });
+}
 // ---------- Logbuch ----------
 let lbEntries = [], lbMap = null, lbLayer = null;
 async function api(path, body) {

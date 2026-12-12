@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.9.0-beta.13 – Flugbetriebs-Auswertung und Landung auf der Bahn
+## 0.9.0-beta.13 – Flugbetriebs-Auswertung, Landung auf der Bahn, Ansagen auf Knopfdruck
 
 - **Flugbetriebs-Auswertung:** Nach der Landung prüft Flarelog den Flug wie die Flugdatenauswertung echter Airlines
   und zeigt eine Bewertung in Worten („sauber“, „kleinere Abweichungen“, „deutliche Abweichungen“) mit den einzelnen
@@ -14,6 +14,15 @@
   und Restbahn ab 30 kt. Bahndaten von OurAirports; mit echten Aerofly-Flügen gegengeprüft (Abweichung zur
   Mittellinie meist 1–3 m).
 - Beides erscheint in der Landungsanzeige, im Logbuch und im Textbericht. Ältere Berichte bleiben unverändert.
+- **Kabinenansagen auf Knopfdruck:** Wie am PA-Panel im Cockpit wählst du jetzt selbst, welche Ansage kommt – über
+  „Ansagen“ unten links auf der Karte, mit „Ansage stoppen“. Das ist der neue Standard. In den Einstellungen lässt sich
+  jede der sieben Ansagen einzeln auf „Automatisch“ (wie bisher in der passenden Flugphase), „Auf Knopfdruck“ oder „Aus“
+  stellen – z. B. für Ju 52 oder Cessna ohne Kabinenansagen.
+- **Rundflüge in geringer Höhe:** Das Flight Log sprang bei leichtem Auf und Ab ständig zwischen „Endanflug begonnen“
+  und „Steigflug ab …“ hin und her. Jetzt wird erst nach mindestens 300 ft Höhenänderung gewechselt; Uhrzeit und Höhe
+  im Log zählen ab dem Höchst- bzw. Tiefpunkt.
+- **Windows: Vollbild.** Das Fenster lässt sich wieder ganz maximieren (die Obergrenze 1600 × 1000 ist weg) und startet
+  immer im normalen Fenster.
 
 ## 0.9.0-beta.12 – Ein Sound-Ordner, flüssigere Karte
 

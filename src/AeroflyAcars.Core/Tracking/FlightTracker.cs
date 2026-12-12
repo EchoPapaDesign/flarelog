@@ -44,6 +44,12 @@ public sealed class FlightTracker
     /// Höher ist es Manövrieren, etwa in der Platzrunde oder beim Warten.</summary>
     public const double GoAroundMaxHeightFt = 1000;
     public const int PhaseConfirmSamples = 5;
+    /// <summary>
+    /// Zwischen Steigflug und Endanflug wird erst gewechselt, wenn sich die Höhe seit dem Höchst- bzw. Tiefpunkt um so
+    /// viel geändert hat. Sonst kippt die Phase bei Rundflügen in geringer Höhe (Ju 52 über Lugano) bei jedem leichten
+    /// Auf und Ab hin und her.
+    /// </summary>
+    public const double ClimbApproachSwitchFt = 300;
     public const double TouchdownMaxAltChangeFtPerSec = 1.0;
     public const double TouchdownMaxSampleGapSec = 3;
     public const double TouchdownToleranceFt = 30;
@@ -125,6 +131,11 @@ public sealed class FlightTracker
     private double _stepDownFromFt;
     private TouchdownCandidate? _candidate;
     private double _approachMinAltFt = double.MaxValue;
+    private DateTimeOffset _approachMinTime;
+    // Höchstpunkt im Steigflug (für den Wechsel in den Endanflug)
+    private FlightPhase? _climbExtremeFor;
+    private double _climbMaxAltFt;
+    private DateTimeOffset _climbMaxTime;
     private readonly HashSet<FlightEvent> _goAroundEvents = new(ReferenceEqualityComparer.Instance);
     /// <summary>Startlauf: Strecke (ft) und Höhe der Messpunkte am Boden – für geneigte Bahnen.</summary>
     private readonly List<(double D, double Alt)> _roll = new();
@@ -387,7 +398,13 @@ public sealed class FlightTracker
     {
         double groundRef = DestinationElevationFt ?? DepartureElevationFt ?? 0;
         double departureRef = DepartureElevationFt ?? groundRef;
-        if (Phase == FlightPhase.Approach) _approachMinAltFt = Math.Min(_approachMinAltFt, s.AltitudeFt);
+        if (Phase == FlightPhase.Approach && s.AltitudeFt < _approachMinAltFt) { _approachMinAltFt = s.AltitudeFt; _approachMinTime = s.Time; }
+        if (Phase == FlightPhase.Climb)
+        {
+            if (_climbExtremeFor != FlightPhase.Climb || s.AltitudeFt > _climbMaxAltFt) { _climbMaxAltFt = s.AltitudeFt; _climbMaxTime = s.Time; }
+            _climbExtremeFor = FlightPhase.Climb;
+        }
+        else _climbExtremeFor = null;
         LogApproachMilestones(s, groundRef);
 
         FlightPhase target;
@@ -440,6 +457,20 @@ public sealed class FlightTracker
             }
         }
 
+        // Steigflug ↔ Endanflug erst nach deutlicher Höhenänderung (siehe ClimbApproachSwitchFt). Der Wechsel beginnt
+        // dann am Höchst- bzw. Tiefpunkt – so stimmen Uhrzeit und Ausgangshöhe im Flight Log.
+        (DateTimeOffset Time, double Alt)? switchFrom = null;
+        if (Phase == FlightPhase.Climb && target == FlightPhase.Approach && _climbExtremeFor == FlightPhase.Climb)
+        {
+            if (_climbMaxAltFt - s.AltitudeFt < ClimbApproachSwitchFt) target = Phase;
+            else switchFrom = (_climbMaxTime, _climbMaxAltFt);
+        }
+        else if (Phase == FlightPhase.Approach && target == FlightPhase.Climb && _approachMinAltFt < double.MaxValue)
+        {
+            if (s.AltitudeFt - _approachMinAltFt < ClimbApproachSwitchFt) target = Phase;
+            else if (_approachMinTime != default) switchFrom = (_approachMinTime, _approachMinAltFt);
+        }
+
         if (target == Phase)
         {
             _pendingPhase = null;
@@ -450,8 +481,8 @@ public sealed class FlightTracker
         {
             _pendingPhase = target;
             _pendingCount = 0;
-            _pendingSince = s.Time;
-            _pendingFromAltFt = s.AltitudeFt;   // Höhe, an der der Phasenwechsel begann
+            _pendingSince = switchFrom?.Time ?? s.Time;
+            _pendingFromAltFt = switchFrom?.Alt ?? s.AltitudeFt;   // Höhe, an der der Phasenwechsel begann
         }
 
         if (++_pendingCount < PhaseConfirmSamples) return;
@@ -497,7 +528,7 @@ public sealed class FlightTracker
         _pendingPhase = null;
         _stepDownSince = null;
         _stepLevelCount = 0;
-        if (target == FlightPhase.Approach) _approachMinAltFt = s.AltitudeFt;
+        if (target == FlightPhase.Approach) { _approachMinAltFt = s.AltitudeFt; _approachMinTime = s.Time; }
         if (target == FlightPhase.Cruise) _cruiseRefAltFt = s.AltitudeFt;
         SetPhase(target, _pendingSince, text);
         if (goAround) _goAroundEvents.Add(_events[^1]);

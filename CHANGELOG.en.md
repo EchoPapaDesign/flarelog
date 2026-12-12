@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.0-beta.13 – Flight operations check and runway landing
+## 0.9.0-beta.13 – Flight operations check, runway landing, announcements on demand
 
 - **Flight operations check:** After landing, Flarelog checks the flight the way airline flight data monitoring does
   and shows a rating in words ("clean", "minor deviations", "significant deviations") with the individual items: bank
@@ -14,6 +14,15 @@
   and runway left from 30 kt. Runway data from OurAirports; checked against real Aerofly flights (centreline offset
   usually 1–3 m).
 - Both appear in the landing panel, the logbook and the text report. Older reports stay unchanged.
+- **Cabin announcements on demand:** Like the PA panel in the cockpit, you now choose which announcement plays – via
+  "Announcements" at the bottom left of the map, with "Stop announcement". This is the new default. In the settings,
+  each of the seven announcements can be set to "Automatic" (as before, in the matching flight phase), "On demand" or
+  "Off" – e.g. for the Ju 52 or a Cessna without cabin announcements.
+- **Low-level sightseeing flights:** The flight log kept switching between "Final approach started" and "Climb from …"
+  on gentle ups and downs. It now only switches after at least 300 ft of altitude change; time and altitude in the log
+  count from the highest or lowest point.
+- **Windows: full screen.** The window can be fully maximised again (the 1600 × 1000 limit is gone) and always starts
+  as a normal window.
 
 ## 0.9.0-beta.12 – One sound folder, smoother map
 
