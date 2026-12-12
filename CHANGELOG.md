@@ -2,6 +2,12 @@
 
 ## 0.9.0-beta.13 – Flugbetriebs-Auswertung, Landung auf der Bahn, Ansagen auf Knopfdruck
 
+> **Wichtig – Kabinenansagen kommen jetzt nicht mehr automatisch.** Ab dieser Version spielt Flarelog keine Ansage
+> mehr von selbst ab. Wie am PA-Panel im Cockpit wählst du die Ansage selbst: Knopf **„Ansagen“ unten links auf der
+> Karte** → gewünschte Ansage anklicken (dort auch „Ansage stoppen“). Wer die Ansagen wie bisher automatisch möchte:
+> **Einstellungen → Kabinenansagen** → bei jeder Ansage „Automatisch“ wählen. Dort lässt sich jede der sieben Ansagen
+> auch einzeln auf „Aus“ stellen – z. B. für Ju 52 oder Cessna.
+
 - **Flugbetriebs-Auswertung:** Nach der Landung prüft Flarelog den Flug wie die Flugdatenauswertung echter Airlines
   und zeigt eine Bewertung in Worten („sauber“, „kleinere Abweichungen“, „deutliche Abweichungen“) mit den einzelnen
   Punkten: Querneigung über 30° bzw. 45°, Sinkrate über 1.000 ft/min unter 1.000 ft, Anflug unter 500 ft nicht
@@ -14,10 +20,6 @@
   und Restbahn ab 30 kt. Bahndaten von OurAirports; mit echten Aerofly-Flügen gegengeprüft (Abweichung zur
   Mittellinie meist 1–3 m).
 - Beides erscheint in der Landungsanzeige, im Logbuch und im Textbericht. Ältere Berichte bleiben unverändert.
-- **Kabinenansagen auf Knopfdruck:** Wie am PA-Panel im Cockpit wählst du jetzt selbst, welche Ansage kommt – über
-  „Ansagen“ unten links auf der Karte, mit „Ansage stoppen“. Das ist der neue Standard. In den Einstellungen lässt sich
-  jede der sieben Ansagen einzeln auf „Automatisch“ (wie bisher in der passenden Flugphase), „Auf Knopfdruck“ oder „Aus“
-  stellen – z. B. für Ju 52 oder Cessna ohne Kabinenansagen.
 - **Rundflüge in geringer Höhe:** Das Flight Log sprang bei leichtem Auf und Ab ständig zwischen „Endanflug begonnen“
   und „Steigflug ab …“ hin und her. Jetzt wird erst nach mindestens 300 ft Höhenänderung gewechselt; Uhrzeit und Höhe
   im Log zählen ab dem Höchst- bzw. Tiefpunkt.

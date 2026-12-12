@@ -104,6 +104,8 @@ public static class MapPage
   .pamenu button:hover { border-color: var(--accent); }
   .pamenu button small { color: var(--dim); font-size: 11px; }
   .pamenu button.stop { justify-content: center; color: var(--warn); margin: 8px 0 0; }
+  .newsnote { border: 1px solid var(--warn); border-left-width: 4px; background: rgba(242,180,60,.08); border-radius: 6px;
+    padding: 10px 12px; margin: 8px 0 10px; line-height: 1.5; }
   .cuegrid { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; margin-top: 10px; }
   .cuegrid span { font-size: 13px; }
   /* Einrichtungs-Check: erscheint, solange noch nie Daten von Aerofly angekommen sind */
@@ -1098,10 +1100,17 @@ $('navSettings').onclick = openSettings;
 function mdToHtml(md) {
   const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`(.+?)`/g, '<code>$1</code>');
-  let html = '', items = [], cur = null;
-  const flush = () => { if (items.length) html += '<ul>' + items.map(i => '<li>' + inline(i) + '</li>').join('') + '</ul>'; items = []; cur = null; };
+  let html = '', items = [], cur = null, note = null;
+  const flush = () => {
+    if (items.length) html += '<ul>' + items.map(i => '<li>' + inline(i) + '</li>').join('') + '</ul>';
+    if (note !== null) html += '<div class="newsnote">' + inline(note.trim()) + '</div>';
+    items = []; cur = null; note = null;
+  };
   for (const line of md.split(/\r?\n/)) {
     if (line.startsWith('# ')) continue;
+    // Hervorgehobener Hinweis (Zeilen mit „> “) – z. B. eine Änderung, die jeder kennen sollte
+    if (line.startsWith('>')) { if (note === null) { flush(); note = ''; } note += ' ' + line.replace(/^>\s?/, ''); continue; }
+    if (note !== null) flush();
     if (line.startsWith('## ')) { flush(); html += '<h4>' + inline(line.slice(3)) + '</h4>'; }
     else if (line.startsWith('- ')) { items.push(line.slice(2)); cur = items.length - 1; }
     else if (line.trim() && cur !== null) items[cur] += ' ' + line.trim();
