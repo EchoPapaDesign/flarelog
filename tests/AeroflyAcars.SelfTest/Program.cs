@@ -1363,6 +1363,31 @@ t.Test("Magnetischer Kurs: Missweisung aus den Funkfeuern (Ost positiv)", () =>
     t.True(mv.At(-40.0, 80.0) is null, "mitten im Indischen Ozean: keine Variation");
 });
 
+t.Test("Kabinenbesatzung: wird in den Sound-Ordner kopiert, fehlende Ansagen kommen vom Standard-Pack", () =>
+{
+    var dir = Path.Combine(Path.GetTempPath(), "flarelog-apply-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var pack = Path.Combine(dir, "Packs", "English_Test");
+        var sounds = Path.Combine(dir, "Sounds");
+        Directory.CreateDirectory(pack);
+        Directory.CreateDirectory(sounds);
+        // Pack mit sechs von sieben Ansagen; im Sound-Ordner liegt eine eigene Datei, die ersetzt werden soll.
+        foreach (var cue in CabinCues.All.Skip(1)) File.WriteAllText(Path.Combine(pack, cue), "PACK " + cue);
+        File.WriteAllText(Path.Combine(sounds, CabinCues.All[1]), "EIGENE");
+        int n = AeroflyAcars.Runtime.CabinAnnouncer.ApplyPack(pack, sounds);
+        t.Equal(CabinCues.All.Count - 1, n);
+        foreach (var cue in CabinCues.All.Skip(1)) t.Equal("PACK " + cue, File.ReadAllText(Path.Combine(sounds, cue)));
+        t.True(new FileInfo(Path.Combine(sounds, CabinCues.All[0])).Length > 1000, "fehlende Ansage aus dem Standard-Pack");
+        t.Equal(CabinCues.All.Count, Directory.GetFiles(sounds).Length);   // keine .tmp-Reste
+        t.Equal(CabinCues.All.Count - 1, Directory.GetFiles(pack).Length); // Archiv unverändert
+    }
+    finally
+    {
+        try { Directory.Delete(dir, true); } catch (IOException) { }
+    }
+});
+
 t.Test("Anflug unterteilt: Initial approach bei FL100, Approach bei 5.000 ft über Platz", () =>
 {
     var tracker = new FlightTracker();

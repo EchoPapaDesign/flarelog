@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.9.0-beta.12 – Ein Sound-Ordner, flüssigere Karte
+
+- **Ein Ordner für die Ansagen:** Abgespielt wird nur noch aus `Dokumente/Flarelog/Sounds`. Wer eine
+  Kabinenbesatzung wählt, bekommt deren sieben Ansagen dorthin kopiert (sie ersetzen die Dateien im Ordner, auch
+  eigene). `Sounds/Packs` ist nur noch das Archiv der heruntergeladenen Besatzungen. „Standard“ bzw. „Standard
+  wiederherstellen“ kopiert die mitgelieferten Ansagen zurück. Eine bereits gewählte Besatzung wird beim ersten Start
+  einmalig übernommen. Vorschlag von AeRodri – ein Lese- und ein Schreibort, weniger Ärger mit iCloud.
+- **Flüssigere Karte:** Statt jede Sekunde die ganze Spur zu schicken, kommen nur noch die neuen Punkte; die volle
+  Spur gibt es alle 30 s (am Boden alle 5 s) und nach einem Sprung. Das Flugzeug-Symbol wird nur noch gedreht statt
+  neu gebaut, die Karte folgt ruhiger, und Abfragen überholen sich nicht mehr gegenseitig. Auf langen Flügen bleibt
+  die Karte so flüssig.
+
 ## 0.9.0-beta.11 – Stufenflüge, magnetischer Kurs, Spur nach Zeitsprung, Mac-Fenster
 
 - **Stufensinkflug statt Sinkflug:** Im Reiseflug löste schon eine kleine Abweichung nach unten „Sinkflug begonnen“
