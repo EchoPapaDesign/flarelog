@@ -99,7 +99,9 @@ public sealed class LiveMapServer : IDisposable
             }
             else if (request.HttpMethod == "GET" && path == "/api/state")
             {
-                body = Serialize(_engine.GetState());
+                int? known = int.TryParse(request.QueryString["known"], out var k) ? k : null;
+                int? tid = int.TryParse(request.QueryString["tid"], out var t) ? t : null;
+                body = Serialize(_engine.GetState(known, tid));
             }
             else if (request.HttpMethod == "POST" && path.StartsWith("/api/", StringComparison.Ordinal))
             {

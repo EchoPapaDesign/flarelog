@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using AeroflyAcars.Core;
+using AeroflyAcars.Core.Tracking;
 
 namespace AeroflyAcars.Runtime;
 
@@ -98,11 +99,63 @@ public sealed class CabinAnnouncer : IDisposable
             var target = Path.Combine(UserFolder, res[ResourcePrefix.Length..]);
             if (!overwrite && File.Exists(target)) continue;
             using var stream = typeof(CabinAnnouncer).Assembly.GetManifestResourceStream(res)!;
-            using (var file = File.Create(target + ".tmp")) stream.CopyTo(file);
-            File.Move(target + ".tmp", target, overwrite: true);
+            WriteAtomically(target, stream);
             copied++;
         }
         return copied;
+    }
+
+    /// <summary>
+    /// Eine Kabinenbesatzung aktivieren: ihre sieben Ansagen aus dem Archiv (Sounds/Packs/&lt;Name&gt;) in den Sound-
+    /// Ordner kopieren und die dortigen Dateien ersetzen. Abgespielt wird immer nur aus dem Sound-Ordner – ein Lese-
+    /// und ein Schreibort (Vorschlag AeRodri, weniger Ärger mit iCloud). Fehlt im Pack eine Ansage, kommt die
+    /// mitgelieferte. Liefert die Zahl der Ansagen aus dem Pack.
+    /// </summary>
+    public static int ApplyPack(string packFolder, string? soundFolder = null)
+    {
+        soundFolder ??= UserFolder;
+        Directory.CreateDirectory(soundFolder);
+        int fromPack = 0;
+        foreach (var cue in CabinCues.All)
+        {
+            var target = Path.Combine(soundFolder, cue);
+            var source = Path.Combine(packFolder, cue);
+            if (File.Exists(source))
+            {
+                using var stream = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+                WriteAtomically(target, stream);
+                fromPack++;
+            }
+            else
+            {
+                using var stream = typeof(CabinAnnouncer).Assembly.GetManifestResourceStream(ResourcePrefix + cue);
+                if (stream is not null) WriteAtomically(target, stream);
+            }
+        }
+        return fromPack;
+    }
+
+    /// <summary>
+    /// Erst in eine Hilfsdatei schreiben, dann in einem Schritt ersetzen – so liegt nie eine halbe Datei im Ordner
+    /// (auch nicht für iCloud). Ist die Datei gerade kurz gesperrt (Windows spielt sie noch ab), kurz warten und
+    /// erneut versuchen.
+    /// </summary>
+    private static void WriteAtomically(string target, Stream content)
+    {
+        var temp = target + ".tmp";
+        using (var file = File.Create(temp)) content.CopyTo(file);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, target, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 10)
+            {
+                Thread.Sleep(200);
+            }
+        }
     }
 
     public void Play(string fileName)
@@ -120,22 +173,20 @@ public sealed class CabinAnnouncer : IDisposable
     /// <summary>Lautstärke der Ansagen, 0–1 (gilt ab der nächsten Ansage).</summary>
     public static double Volume { get; set; } = 1.0;
 
-    /// <summary>Gewählte Zusatz-Besatzung (Ordnername unter Sounds/Packs) oder null für das Standard-Pack.</summary>
+    /// <summary>
+    /// Gewählte Zusatz-Besatzung (nur zur Anzeige) oder null für das Standard-Pack. Ihre Dateien liegen nach der
+    /// Auswahl im Sound-Ordner; abgespielt wird nur von dort.
+    /// </summary>
     public static string? ActivePack { get; set; }
 
     /// <summary>
-    /// Datei zu einer Ansage: aus der gewählten Zusatz-Besatzung, sonst eigene Datei im Sound-Ordner, sonst die
+    /// Datei zu einer Ansage: aus dem Sound-Ordner (dem einzigen Ort, aus dem gespielt wird), sonst die
     /// mitgelieferte; null, wenn es keine gibt.
     /// </summary>
     public static string? Resolve(string fileName)
     {
         try
         {
-            if (ActivePack is { } pack && SoundPacks.ValidId(pack))
-            {
-                var inPack = Path.Combine(SoundPacks.PackFolder(pack), fileName);
-                if (File.Exists(inPack)) return inPack;
-            }
             var own = Path.Combine(UserFolder, fileName);
             if (File.Exists(own)) return own;
             return ExtractBuiltIn(fileName);

@@ -27,6 +27,8 @@ public sealed class AcarsSettings
     public bool CabinAnnouncements { get; set; } = true;
     /// <summary>Gewählte Kabinenbesatzung (Zusatz-Soundpack von AeRodri) oder null für das Standard-Pack.</summary>
     public string? SoundPack { get; set; }
+    /// <summary>2 = Kabinenbesatzungen werden in den Sound-Ordner kopiert (ab beta.12); kleiner = alte Anordnung.</summary>
+    public int SoundsLayout { get; set; }
     /// <summary>Lautstärke der Kabinenansagen in Prozent (0–100) – unabhängig von der Systemlautstärke, z. B. fürs Streamen.</summary>
     public int CabinVolume { get; set; } = 100;
     /// <summary>Aufzeichnung erst mit dem Knopf „Start“ beginnen (sonst automatisch, sobald Aerofly Daten sendet).</summary>

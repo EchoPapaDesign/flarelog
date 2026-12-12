@@ -451,10 +451,11 @@ public static class MapPage
         aufgenommen und bearbeitet. Vielen Dank!</div>
       <div class="row" style="margin-top:10px;align-items:center"><span class="hint" style="margin:0;white-space:nowrap">Lautstärke</span>
         <input type="range" id="setCabinVol" min="0" max="100" step="5" style="flex:1"><span class="hint" id="setCabinVolVal" style="margin:0;min-width:40px;text-align:right"></span></div>
-      <div class="hint" style="word-break:normal">Woher die Ansagen kommen: Mit „Standard“ liest Flarelog die sieben WAV-Dateien direkt im
-        Sound-Ordner – dort kannst du einzelne Dateien durch eigene mit genau demselben Namen ersetzen; „Standard
-        wiederherstellen“ holt die Originale zurück. Eine Kabinenbesatzung wird nach Sounds/Packs/&lt;Name&gt; geladen und
-        hat dann Vorrang; die Dateien im Sound-Ordner bleiben unverändert. Flarelog legt alles nur in Dokumente/Flarelog ab.</div>
+      <div class="hint" style="word-break:normal">Abgespielt wird nur aus dem Sound-Ordner (Dokumente/Flarelog/Sounds). Wählst du eine
+        Kabinenbesatzung, kopiert Flarelog ihre sieben Ansagen dorthin und ersetzt die vorhandenen – auch eigene Dateien.
+        „Standard“ bzw. „Standard wiederherstellen“ kopiert die mitgelieferten Ansagen zurück. Heruntergeladene Besatzungen
+        bleiben als Archiv in Sounds/Packs und müssen nicht erneut geladen werden. Eigene Ansagen: eine Datei im
+        Sound-Ordner durch eine eigene mit genau demselben Namen ersetzen.</div>
       <div class="hint" id="setSoundFolder"></div>
     </div>
     <hr>
@@ -737,7 +738,7 @@ const EN = {
 "„Support-Paket speichern“ packt Protokoll, Einstellungen (ohne API-Schlüssel) und die letzten drei Flugberichte in eine ZIP-Datei unter Dokumente/Flarelog/Support – zum Anhängen bei Fragen oder Fehlern.": "“Save support package” puts the log, the settings (without API key) and the last three flight reports into a ZIP file in Documents/Flarelog/Support – to attach when you have a question or found a bug.",
 "{0} von {1} Flügen": "{0} of {1} flights",
 "Lautstärke": "Volume",
-"Woher die Ansagen kommen: Mit „Standard“ liest Flarelog die sieben WAV-Dateien direkt im Sound-Ordner – dort kannst du einzelne Dateien durch eigene mit genau demselben Namen ersetzen; „Standard wiederherstellen“ holt die Originale zurück. Eine Kabinenbesatzung wird nach Sounds/Packs/<Name> geladen und hat dann Vorrang; die Dateien im Sound-Ordner bleiben unverändert. Flarelog legt alles nur in Dokumente/Flarelog ab.": "Where the announcements come from: with “Default”, Flarelog reads the seven WAV files directly in the sound folder – you can replace single files there with your own of exactly the same name; “Restore defaults” brings back the originals. A cabin crew is downloaded to Sounds/Packs/<name> and then takes priority; the files in the sound folder stay unchanged. Flarelog keeps everything inside Documents/Flarelog only.",
+"Abgespielt wird nur aus dem Sound-Ordner (Dokumente/Flarelog/Sounds). Wählst du eine Kabinenbesatzung, kopiert Flarelog ihre sieben Ansagen dorthin und ersetzt die vorhandenen – auch eigene Dateien. „Standard“ bzw. „Standard wiederherstellen“ kopiert die mitgelieferten Ansagen zurück. Heruntergeladene Besatzungen bleiben als Archiv in Sounds/Packs und müssen nicht erneut geladen werden. Eigene Ansagen: eine Datei im Sound-Ordner durch eine eigene mit genau demselben Namen ersetzen.": "Announcements are played only from the sound folder (Documents/Flarelog/Sounds). When you choose a cabin crew, Flarelog copies its seven announcements there and replaces the existing ones – your own files too. “Default” or “Restore defaults” copies the built-in announcements back. Downloaded crews stay as an archive in Sounds/Packs and don't need to be downloaded again. Own announcements: replace a file in the sound folder with your own of exactly the same name.",
 "Kabinenbesatzung": "Cabin crew",
 "Standard (AeRodri 1.1)": "Default (AeRodri 1.1)",
 "herunterladen": "download",
@@ -913,6 +914,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const routeLine = L.polyline([], { color: '#ff9f1c', weight: 3, opacity: .9, dashArray: '10 6' }).addTo(map);
 const trackLine = L.polyline([], { color: '#3fd68a', weight: 3, opacity: .9 }).addTo(map);
 let marker = null, routeKey = '', firstFix = true, follow = true;
+let trackKnown = 0, trackId = 0, lastFullTrack = 0;
 let lastCalloutId = null, toastTimer = null, eventCount = -1;
 let lastWaitKey = false;
 let airBase = null; // { sec, at, running }
@@ -1081,7 +1083,7 @@ $('btnVoiceTest').onclick = () => post('/api/voice-test');
 $('btnCabinTest').onclick = () => post('/api/cabin-test');
 $('btnSbClear').onclick = async () => { if (await ask(t('Geladenen SimBrief-Plan verwerfen?'), t('Verwerfen'))) { resetMap(); post('/api/simbrief-clear'); } };
 $('btnSoundFolder').onclick = () => post('/api/open-sounds');
-$('btnSoundRestore').onclick = async () => { if (await ask(t('Alle Ansagen auf die mitgelieferten zurücksetzen? Eigene Dateien gleichen Namens werden ersetzt.'), t('Zurücksetzen'), true)) post('/api/sounds-restore'); };
+$('btnSoundRestore').onclick = async () => { if (await ask(t('Alle Ansagen auf die mitgelieferten zurücksetzen? Eigene Dateien gleichen Namens werden ersetzt.'), t('Zurücksetzen'), true)) { await post('/api/sounds-restore'); loadPacks(); } };
 $('btnQuit').onclick = async () => {
   if (!(await ask(t('Flarelog beenden?'), t('Beenden'), true))) return;
   const res = await post('/api/quit');
@@ -1326,15 +1328,28 @@ $('btnSubmitSend').onclick = async () => {
 const routeMarkers = [];
 function clearRoute() { routeLine.setLatLngs([]); routeMarkers.forEach(m => m.remove()); routeMarkers.length = 0; }
 function resetMap() {
-  clearRoute(); routeKey = ''; trackLine.setLatLngs([]); eventCount = -1;
+  clearRoute(); routeKey = ''; trackLine.setLatLngs([]); eventCount = -1; trackKnown = 0;
   $('landing').style.display = 'none'; airBase = null;
 }
 
+let ticking = false, tickAgain = false;
 async function tick() {
+  // Nie zwei Abfragen gleichzeitig: Sonst würden neue Spurpunkte doppelt angehängt.
+  // Kommt währenddessen ein Aufruf (z. B. nach einem Klick), läuft direkt danach noch eine Abfrage.
   if (quitting) return;
+  if (ticking) { tickAgain = true; return; }
+  ticking = true;
+  try {
+    do { tickAgain = false; await tickInner(); } while (tickAgain && !quitting);
+  } finally { ticking = false; }
+}
+async function tickInner() {
   let s;
   try {
-    const r = await fetch('/api/state', { cache: 'no-store' });
+    // Spur: nur neue Punkte holen; die ganze (geglättete) Spur regelmäßig neu – am Boden öfter, wegen der Glättung.
+    const fullEvery = lastState && lastState.sample && lastState.sample.gsKt < 50 ? 5000 : 30000;
+    const wantFull = trackKnown === 0 || performance.now() - lastFullTrack > fullEvery;
+    const r = await fetch(wantFull ? '/api/state' : `/api/state?known=${trackKnown}&tid=${trackId}`, { cache: 'no-store' });
     s = await r.json();
     lastState = s;
     if (s.settings && s.settings.lang) applyLang(s.settings.lang);
@@ -1499,13 +1514,33 @@ async function tick() {
     });
     if (!p) map.fitBounds(routeLine.getBounds(), { padding: [50, 50] });
   }
-  trackLine.setLatLngs(s.track);   // Abschnitte: an Sprüngen (Time skip) keine Verbindungslinie
+  // Abschnitte: an Sprüngen (Time skip) keine Verbindungslinie. Meist kommen nur die neuen Punkte.
+  if (s.track) {
+    trackLine.setLatLngs(s.track);
+    lastFullTrack = performance.now();
+  } else if (s.trackAdd && s.trackAdd.length) {
+    const segs = trackLine.getLatLngs();
+    if (segs.length && Array.isArray(segs[segs.length - 1])) {
+      const lastSeg = segs[segs.length - 1];
+      s.trackAdd.forEach(pt => lastSeg.push(L.latLng(pt[0], pt[1])));
+      trackLine.setLatLngs(segs);
+    } else trackLine.setLatLngs([s.trackAdd]);
+  }
+  trackKnown = s.trackCount || 0;
+  trackId = s.trackId || 0;
   if (p) {
     const pos = [p.lat, p.lon];
-    if (!marker) marker = L.marker(pos, { icon: planeIcon(p.hdg), zIndexOffset: 1000 }).addTo(map);
-    else { marker.setLatLng(pos); marker.setIcon(planeIcon(p.hdg)); }
+    // Symbol nur einmal anlegen und danach nur drehen – nicht jede Sekunde neu bauen.
+    if (!marker) marker = L.marker(pos, { icon: planeIcon(0), zIndexOffset: 1000 }).addTo(map);
+    else marker.setLatLng(pos);
+    const svg = marker.getElement() && marker.getElement().querySelector('svg');
+    if (svg) svg.style.transform = `rotate(${p.hdg}deg)`;
     if (firstFix) { map.setView(pos, 12); firstFix = false; }
-    else if (follow) map.panTo(pos, { animate: true, duration: .8 });
+    else if (follow) {
+      // Nur nachführen, wenn das Flugzeug merklich aus der Mitte gewandert ist; kurz statt dauernd animieren.
+      const c = map.latLngToContainerPoint(pos), size = map.getSize();
+      if (Math.abs(c.x - size.x / 2) > 3 || Math.abs(c.y - size.y / 2) > 3) map.panTo(pos, { animate: true, duration: .5, noMoveStart: true });
+    }
   }
 
   renderEvents(s.events);
@@ -1701,7 +1736,8 @@ function markNav() {
 }
 Object.keys(views).forEach(id => new MutationObserver(markNav).observe($(id), { attributes: true, attributeFilter: ['class'] }));
 
-setInterval(tick, 1000);
+// Abfragen nacheinander statt starr jede Sekunde – braucht eine Abfrage einmal länger, stauen sie sich nicht.
+(async function loop() { try { await tick(); } finally { setTimeout(loop, 1000); } })();
 tick();
 </script>
 </body>

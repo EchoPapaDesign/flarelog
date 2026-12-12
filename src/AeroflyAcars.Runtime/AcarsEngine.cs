@@ -163,7 +163,7 @@ public sealed class AcarsEngine : IDisposable
         if (Settings.CabinAnnouncements) _cabin = new CabinAnnouncer();
         CabinAnnouncer.ActivePack = Settings.SoundPack is { } pack && SoundPacks.IsInstalled(pack) ? pack : null;
         CabinAnnouncer.Volume = Math.Clamp(Settings.CabinVolume, 0, 100) / 100.0;
-        _ = Task.Run(CabinAnnouncer.EnsureUserFolder);
+        _ = Task.Run(PrepareSoundFolder);
         _ = Task.Run(LoadInBackgroundAsync);
         _ = Task.Run(() => WatchAeroflyAsync(_cts.Token));
         _ = Task.Run(() => LiveLoopAsync(_cts.Token));
@@ -251,8 +251,15 @@ public sealed class AcarsEngine : IDisposable
         }
     }
 
+    /// <summary>Nummer des aktuellen Trackers – ändert sich bei jedem neuen Flug (für die Spur-Aktualisierung der Karte).</summary>
+    private int _trackSerial;
+
+    /// <summary>Höchstens so viele neue Punkte werden an die Spur angehängt; darüber kommt die ganze Spur.</summary>
+    private const int TrackAppendMax = 120;
+
     private FlightTracker CreateTracker()
     {
+        _trackSerial++;
         var tracker = new FlightTracker(_plan, Settings.DestinationElevationFt, _airports, _runwaysProxy)
         {
             KeepTrackingAfterArrival = !Settings.AutoFinish,
@@ -1328,11 +1335,45 @@ public sealed class AcarsEngine : IDisposable
         return new ActionResult(true, "", Data: new { packs, active = CabinAnnouncer.ActivePack });
     }
 
-    /// <summary>Kabinenbesatzung wählen (null/leer = Standard). Nicht installierte Packs werden erst heruntergeladen.</summary>
+    /// <summary>
+    /// Sound-Ordner beim Start vorbereiten. Bis beta.11 wurde eine Kabinenbesatzung direkt aus Sounds/Packs gespielt;
+    /// jetzt liegen ihre Dateien im Sound-Ordner. Wer schon eine Besatzung gewählt hatte, bekommt sie einmalig dorthin
+    /// kopiert – danach bleibt der Ordner, wie er ist (eigene Änderungen werden nicht bei jedem Start überschrieben).
+    /// </summary>
+    private void PrepareSoundFolder()
+    {
+        CabinAnnouncer.EnsureUserFolder();
+        if (Settings.SoundsLayout >= 2) return;
+        try
+        {
+            if (Settings.SoundPack is { } pack && SoundPacks.IsInstalled(pack))
+                CabinAnnouncer.ApplyPack(SoundPacks.PackFolder(pack));
+            Settings.SoundsLayout = 2;
+            SaveSettingsQuietly();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Nächster Start versucht es erneut.
+        }
+    }
+
+    /// <summary>
+    /// Kabinenbesatzung wählen (null/leer = Standard). Nicht installierte Packs werden erst heruntergeladen (ins Archiv
+    /// Sounds/Packs), dann werden ihre sieben Ansagen in den Sound-Ordner kopiert. „Standard“ kopiert die mitgelieferten.
+    /// </summary>
     public async Task<ActionResult> SelectSoundPack(string? id)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
+            try
+            {
+                _cabin?.Stop();
+                CabinAnnouncer.CopyBuiltIns(overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new ActionResult(false, L("Standard-Ansagen konnten nicht kopiert werden: ", "Could not copy the default announcements: ") + ex.Message);
+            }
             CabinAnnouncer.ActivePack = null;
             Settings.SoundPack = null;
             SaveSettingsQuietly();
@@ -1357,7 +1398,15 @@ public sealed class AcarsEngine : IDisposable
                 Interlocked.Exchange(ref _packDownloading, 0);
             }
         }
-        _cabin?.Stop();
+        try
+        {
+            _cabin?.Stop();
+            CabinAnnouncer.ApplyPack(SoundPacks.PackFolder(id));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ActionResult(false, L($"„{name}“ konnte nicht in den Sound-Ordner kopiert werden: ", $"Could not copy “{name}” to the sound folder: ") + ex.Message);
+        }
         CabinAnnouncer.ActivePack = id;
         Settings.SoundPack = id;
         SaveSettingsQuietly();
@@ -1389,6 +1438,9 @@ public sealed class AcarsEngine : IDisposable
         {
             _cabin?.Stop();
             int n = CabinAnnouncer.CopyBuiltIns(overwrite: true);
+            CabinAnnouncer.ActivePack = null;   // im Sound-Ordner liegt jetzt wieder das Standard-Pack
+            Settings.SoundPack = null;
+            SaveSettingsQuietly();
             return new ActionResult(true, L($"{n} Standard-Ansagen wiederhergestellt.", $"{n} default announcements restored."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1660,8 +1712,12 @@ public sealed class AcarsEngine : IDisposable
         }
     }
 
-    /// <summary>Zustand für das Display (/api/state).</summary>
-    public object GetState()
+    /// <summary>
+    /// Zustand für das Display (/api/state). Die Spur kommt nur dann ganz, wenn die Oberfläche sie anfordert oder
+    /// etwas Besonderes war (neuer Flug, Sprung); sonst nur die neuen Punkte seit <paramref name="knownSamples"/> – so
+    /// bleibt die Karte auch auf langen Flügen flüssig (Testbericht beta.11: Karte kam nicht hinterher).
+    /// </summary>
+    public object GetState(int? knownSamples = null, int? trackId = null)
     {
         lock (_gate)
         {
@@ -1669,8 +1725,26 @@ public sealed class AcarsEngine : IDisposable
             var plan = _plan;
             var samples = tracker.Samples;
             var s = tracker.LastSample ?? _waitingSample;
-            // Am Boden geglättet (Aerofly rundet die Position grob), an Sprüngen (Time skip, Slew) in Abschnitte geteilt.
-            var track = TrackSmoothing.Segments(samples);
+            int count = samples.Count;
+            List<List<double[]>>? track = null;
+            List<double[]>? trackAdd = null;
+            bool append = knownSamples is int known && trackId == _trackSerial && known > 0 && known <= count
+                          && count - known <= TrackAppendMax;
+            if (append)
+            {
+                for (int i = knownSamples!.Value; i < count && append; i++)
+                    if (TrackSmoothing.IsJump(samples[i - 1], samples[i])) append = false;   // Sprung: neu zeichnen
+            }
+            if (append)
+            {
+                trackAdd = new List<double[]>(count - knownSamples!.Value);
+                for (int i = knownSamples.Value; i < count; i++) trackAdd.Add(new[] { samples[i].Latitude, samples[i].Longitude });
+            }
+            else
+            {
+                // Am Boden geglättet (Aerofly rundet die Position grob), an Sprüngen in Abschnitte geteilt.
+                track = TrackSmoothing.Segments(samples);
+            }
 
             var now = DateTimeOffset.UtcNow;
             bool connected = IsConnectedLocked();
@@ -1807,6 +1881,9 @@ public sealed class AcarsEngine : IDisposable
                 } : null,
                 lastCallout = _lastCallout,
                 track,
+                trackAdd,
+                trackCount = count,
+                trackId = _trackSerial,
                 route = flightPlan?.Waypoints.Select(w => new { ident = w.Ident, lat = w.Latitude, lon = w.Longitude }),
                 events = tracker.Events.TakeLast(60).Select(e => new
                 {

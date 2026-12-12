@@ -1,5 +1,16 @@
 # Changes
 
+## 0.9.0-beta.12 – One sound folder, smoother map
+
+- **One folder for announcements:** Flarelog now plays only from `Documents/Flarelog/Sounds`. Picking a cabin crew
+  copies its seven announcements there (replacing the files in the folder, including your own). `Sounds/Packs` is
+  just the archive of downloaded crews. "Default" or "Restore defaults" copies the built-in announcements back. A crew
+  you had already picked is carried over once on first start. Suggested by AeRodri – one place to read, one place to
+  write, fewer iCloud headaches.
+- **Smoother map:** Instead of sending the whole track every second, only new points are sent; the full track comes
+  every 30 s (every 5 s on the ground) and after a jump. The aircraft symbol is only rotated instead of rebuilt, the
+  map follows more calmly, and requests no longer overtake each other. The map stays smooth on long flights.
+
 ## 0.9.0-beta.11 – Step flights, magnetic heading, track after time skip, Mac window
 
 - **Step descent instead of descent:** in cruise, even a small deviation downwards triggered "Descent started" and
