@@ -1,5 +1,20 @@
 # Änderungen
 
+## 0.9.0-beta.13 – Flugbetriebs-Auswertung und Landung auf der Bahn
+
+- **Flugbetriebs-Auswertung:** Nach der Landung prüft Flarelog den Flug wie die Flugdatenauswertung echter Airlines
+  und zeigt eine Bewertung in Worten („sauber“, „kleinere Abweichungen“, „deutliche Abweichungen“) mit den einzelnen
+  Punkten: Querneigung über 30° bzw. 45°, Sinkrate über 1.000 ft/min unter 1.000 ft, Anflug unter 500 ft nicht
+  stabilisiert (Querneigung über 15° oder neben dem Bahnkurs), harte Landung, Bounce, lange bzw. zu kurze Landung,
+  Aufsetzen neben der Mittellinie und Rollen über 30 kt. Eine Abweichung zählt erst, wenn sie einige Sekunden anhält –
+  einzelne Ausreißer nicht. Geprüft wird nur, was Aerofly wirklich sendet; Fahrtgrenzen (z. B. 250 kt unter FL100)
+  fehlen bewusst, weil Aerofly nur die Groundspeed liefert.
+- **Landung auf der Bahn:** Eine Skizze der Landebahn zeigt Anflug, Aufsetzpunkt und Ausrollen. Dazu: Aufsetzpunkt in
+  Metern hinter der Schwelle (versetzte Schwellen berücksichtigt), Abstand zur Mittellinie, Überflughöhe der Schwelle
+  und Restbahn ab 30 kt. Bahndaten von OurAirports; mit echten Aerofly-Flügen gegengeprüft (Abweichung zur
+  Mittellinie meist 1–3 m).
+- Beides erscheint in der Landungsanzeige, im Logbuch und im Textbericht. Ältere Berichte bleiben unverändert.
+
 ## 0.9.0-beta.12 – Ein Sound-Ordner, flüssigere Karte
 
 - **Ein Ordner für die Ansagen:** Abgespielt wird nur noch aus `Dokumente/Flarelog/Sounds`. Wer eine

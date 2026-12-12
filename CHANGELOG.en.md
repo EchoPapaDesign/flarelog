@@ -1,5 +1,20 @@
 # Changes
 
+## 0.9.0-beta.13 – Flight operations check and runway landing
+
+- **Flight operations check:** After landing, Flarelog checks the flight the way airline flight data monitoring does
+  and shows a rating in words ("clean", "minor deviations", "significant deviations") with the individual items: bank
+  angle above 30° or 45°, sink rate above 1,000 ft/min below 1,000 ft, approach not stabilised below 500 ft (bank above
+  15° or off the runway heading), hard landing, bounce, long or short landing, touchdown off the centreline and taxiing
+  above 30 kt. A deviation only counts if it lasts a few seconds – single spikes do not. Only what Aerofly actually
+  sends is checked; speed limits (e.g. 250 kt below FL100) are left out on purpose, because Aerofly only provides
+  groundspeed.
+- **Runway landing:** A sketch of the runway shows the approach, touchdown point and rollout, together with the
+  touchdown distance past the threshold (displaced thresholds included), centreline offset, threshold crossing height
+  and runway left from 30 kt. Runway data from OurAirports; checked against real Aerofly flights (centreline offset
+  usually 1–3 m).
+- Both appear in the landing panel, the logbook and the text report. Older reports stay unchanged.
+
 ## 0.9.0-beta.12 – One sound folder, smoother map
 
 - **One folder for announcements:** Flarelog now plays only from `Documents/Flarelog/Sounds`. Picking a cabin crew
