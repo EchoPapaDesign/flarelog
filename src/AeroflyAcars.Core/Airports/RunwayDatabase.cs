@@ -3,10 +3,12 @@ using System.Globalization;
 namespace AeroflyAcars.Core.Airports;
 
 /// <summary>Ein Bahnende, z. B. "05R" mit Schwellenkoordinaten und rechtweisendem Kurs.</summary>
-public sealed record RunwayEnd(string Ident, double? Latitude, double? Longitude, double? HeadingTrue, double? ElevationFt = null);
+/// <param name="DisplacedFt">Versetzte Landeschwelle: so weit hinter dem Bahnende beginnt die Landestrecke.</param>
+public sealed record RunwayEnd(string Ident, double? Latitude, double? Longitude, double? HeadingTrue, double? ElevationFt = null,
+    double? DisplacedFt = null);
 
 /// <summary>Eine Bahn mit beiden Enden (OurAirports: le_* = "low end", he_* = "high end").</summary>
-public sealed record Runway(string AirportIdent, double? LengthFt, RunwayEnd Low, RunwayEnd High);
+public sealed record Runway(string AirportIdent, double? LengthFt, RunwayEnd Low, RunwayEnd High, double? WidthFt = null);
 
 /// <summary>Bodenhöhe auf einer Bahn. Implementiert von <see cref="RunwayDatabase"/>.</summary>
 public interface IRunwayLookup
@@ -52,9 +54,9 @@ public sealed class RunwayDatabase : IRunwayLookup
         var header = reader.ReadLine() ?? throw new InvalidDataException("Bahnenliste ist leer.");
         var cols = AirportDatabase.SplitCsvLine(header);
         int C(string name) => cols.IndexOf(name);
-        int cApt = C("airport_ident"), cLen = C("length_ft"), cClosed = C("closed");
-        int cLeId = C("le_ident"), cLeLat = C("le_latitude_deg"), cLeLon = C("le_longitude_deg"), cLeHdg = C("le_heading_degT"), cLeElev = C("le_elevation_ft");
-        int cHeId = C("he_ident"), cHeLat = C("he_latitude_deg"), cHeLon = C("he_longitude_deg"), cHeHdg = C("he_heading_degT"), cHeElev = C("he_elevation_ft");
+        int cApt = C("airport_ident"), cLen = C("length_ft"), cWidth = C("width_ft"), cClosed = C("closed");
+        int cLeId = C("le_ident"), cLeLat = C("le_latitude_deg"), cLeLon = C("le_longitude_deg"), cLeHdg = C("le_heading_degT"), cLeElev = C("le_elevation_ft"), cLeDisp = C("le_displaced_threshold_ft");
+        int cHeId = C("he_ident"), cHeLat = C("he_latitude_deg"), cHeLon = C("he_longitude_deg"), cHeHdg = C("he_heading_degT"), cHeElev = C("he_elevation_ft"), cHeDisp = C("he_displaced_threshold_ft");
         if (cApt < 0 || cLeId < 0 || cHeId < 0) throw new InvalidDataException("Spalten fehlen in der Bahnenliste.");
 
         var list = new List<Runway>();
@@ -73,8 +75,9 @@ public sealed class RunwayDatabase : IRunwayLookup
             if (apt is null || (le is null && he is null)) continue;
 
             list.Add(new Runway(apt, Num(cLen),
-                new RunwayEnd(le ?? "?", Num(cLeLat), Num(cLeLon), Num(cLeHdg), Num(cLeElev)),
-                new RunwayEnd(he ?? "?", Num(cHeLat), Num(cHeLon), Num(cHeHdg), Num(cHeElev))));
+                new RunwayEnd(le ?? "?", Num(cLeLat), Num(cLeLon), Num(cLeHdg), Num(cLeElev), Num(cLeDisp)),
+                new RunwayEnd(he ?? "?", Num(cHeLat), Num(cHeLon), Num(cHeHdg), Num(cHeElev), Num(cHeDisp)),
+                Num(cWidth)));
         }
         return new RunwayDatabase(list);
     }
@@ -140,12 +143,16 @@ public sealed class RunwayDatabase : IRunwayLookup
     /// Bahnende, auf dem sich ein Flugzeug an der Position mit dem Kurs bewegt (Start: Anfang des Startlaufs,
     /// Landung: Aufsetzpunkt). Mit Koordinaten wird zusätzlich die Lage zur Bahnachse geprüft.
     /// </summary>
-    public RunwayEnd? Match(Airport airport, double lat, double lon, double trackTrue)
+    public RunwayEnd? Match(Airport airport, double lat, double lon, double trackTrue) =>
+        MatchRunway(airport, lat, lon, trackTrue)?.End;
+
+    /// <summary>Wie <see cref="Match"/>, zusätzlich mit der Bahn und dem Gegenende.</summary>
+    public (Runway Runway, RunwayEnd End, RunwayEnd Other)? MatchRunway(Airport airport, double lat, double lon, double trackTrue)
     {
         var runways = ForAirport(airport.SourceIdent ?? airport.Ident);
         if (runways.Count == 0 && airport.SourceIdent is not null) runways = ForAirport(airport.Ident);
 
-        RunwayEnd? best = null;
+        (Runway, RunwayEnd, RunwayEnd)? best = null;
         double bestScore = double.MaxValue;
         foreach (var rwy in runways)
         {
@@ -179,7 +186,7 @@ public sealed class RunwayDatabase : IRunwayLookup
                 if (score < bestScore)
                 {
                     bestScore = score;
-                    best = end;
+                    best = (rwy, end, other);
                 }
             }
         }

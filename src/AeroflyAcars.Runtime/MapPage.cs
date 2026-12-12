@@ -152,10 +152,20 @@ public static class MapPage
   .ev.note span { color: var(--muted); }
   .empty { color: var(--dim); padding: 14px 0; }
 
-  .landing { border-top: 1px solid var(--line); padding: 12px 18px; display: none; }
+  .landing { border-top: 1px solid var(--line); padding: 12px 18px; display: none; max-height: 58vh; overflow-y: auto; }
   .landing .row { display: flex; align-items: baseline; justify-content: space-between; }
   .landing .big { font-size: 24px; font-weight: 700; }
   .landing .sub { color: var(--muted); font-size: 12px; }
+  /* Flugbetrieb und Bahnskizze (Landungskarte und Logbuch) */
+  .ops { margin-top: 10px; }
+  .ops .grade { font-weight: 700; }
+  .ops .oe { position: relative; padding: 2px 0 2px 14px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .ops .oe::before { content: ""; position: absolute; left: 1px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .ops .oe.l2::before { background: var(--bad); }
+  .rwy { margin-top: 10px; }
+  .rwy svg { display: block; width: 100%; height: auto; }
+  .rwy .rv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12px; margin-top: 4px; }
+  .rwy .rv span { color: var(--muted); }
 
   .footer { border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 12px 18px; gap: 10px; }
   .footer label { display: block; font-size: 11px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
@@ -384,6 +394,8 @@ public static class MapPage
       <div class="row"><span id="ldgRate" class="big num">–</span><span id="ldgRating" class="big">–</span></div>
       <div id="ldgGs" class="sub num"></div>
       <div id="ldgMore" class="sub num" style="margin-top:6px;line-height:1.6"></div>
+      <div id="ldgOps" class="ops"></div>
+      <div id="ldgRwy" class="rwy"></div>
     </div>
     <div class="footer">
       <div><label>Phase</label><b id="phase">–</b></div>
@@ -622,6 +634,7 @@ public static class MapPage
       <div id="lbMap"></div>
       <div class="lb-side">
         <div class="sum" id="lbdSum"></div>
+        <div id="lbdOps"></div>
         <div id="lbdRoute" class="hint" style="margin:-8px 0 14px;word-break:normal"></div>
         <div class="field"><label>Ablauf</label><div id="lbdPhases"></div></div>
         <div id="lbdNotes"></div>
@@ -856,7 +869,21 @@ const EN = {
 "Endanflug": "Final approach",
 "Bahn {0}": "Runway {0}",
 "(Start {0})": "(takeoff {0})",
-"Zeitraffer bis {0}×": "Sim rate up to {0}×"
+"Zeitraffer bis {0}×": "Sim rate up to {0}×",
+"Flugbetrieb": "Flight operations",
+"auf der Mittellinie": "on the centreline",
+"rechts": "right",
+"links": "left",
+"Rest {0} m": "{0} m left",
+"Landung auf Bahn {0}": "Landing on runway {0}",
+"Aufsetzpunkt": "Touchdown",
+"{0} m hinter der Schwelle": "{0} m past the threshold",
+"Zone": "zone",
+"Mittellinie": "Centreline",
+"Über Schwelle": "Over threshold",
+"Restbahn": "Runway left",
+"{0} m ab 30 kt": "{0} m from 30 kt",
+"Seitlich überhöht dargestellt. Bahndaten: OurAirports – kleine Abweichungen zur Aerofly-Szenerie sind möglich.": "Lateral scale exaggerated. Runway data: OurAirports – small differences to the Aerofly scenery are possible."
 };
 const norm = x => x.replace(/\s+/g, ' ').trim();
 function t(text, ...args) {
@@ -914,7 +941,7 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const routeLine = L.polyline([], { color: '#ff9f1c', weight: 3, opacity: .9, dashArray: '10 6' }).addTo(map);
 const trackLine = L.polyline([], { color: '#3fd68a', weight: 3, opacity: .9 }).addTo(map);
 let marker = null, routeKey = '', firstFix = true, follow = true;
-let trackKnown = 0, trackId = 0, lastFullTrack = 0;
+let trackKnown = 0, trackId = 0, lastFullTrack = 0, lastOpsKey = null;
 let lastCalloutId = null, toastTimer = null, eventCount = -1;
 let lastWaitKey = false;
 let airBase = null; // { sec, at, running }
@@ -1382,7 +1409,7 @@ async function tickInner() {
   $('btnSubmit').style.display = canSubmit ? 'inline-block' : 'none';
   $('btnSubmitted').style.display = s.submit.pirepId ? 'inline-block' : 'none';
   if ($('submitOverlay').classList.contains('show')) fillSubmit(false);
-  if (!s.landing) $('landing').style.display = 'none';
+  if (!s.landing) { $('landing').style.display = 'none'; lastOpsKey = null; }
 
   // Einrichtungs-Check: solange noch nie Daten kamen, sonst nur auf Wunsch
   if (s.setup) {
@@ -1485,6 +1512,13 @@ async function tickInner() {
     }
     $('ldgMore').textContent = more.join('\n');
     $('ldgMore').style.whiteSpace = 'pre-line';
+    // Nur neu zeichnen, wenn sich etwas geändert hat (die Auswertung kommt jede Sekunde).
+    const opsKey = an ? JSON.stringify([LANG, an.opsGrade, an.opsEvents, an.runwayLanding]) : '';
+    if (opsKey !== lastOpsKey) {
+      lastOpsKey = opsKey;
+      fillOps($('ldgOps'), an ? an.opsGrade : null, an ? an.opsEvents : null, false);
+      fillRunway($('ldgRwy'), an ? an.runwayLanding : null, false);
+    }
   }
   if (s.lastCallout && s.lastCallout.id !== lastCalloutId) {
     if (lastCalloutId !== null || Date.now() - s.lastCallout.id < 30000) showToast(s.lastCallout);
@@ -1579,6 +1613,123 @@ function rateText(fpm) {
   if (fpm == null) return '–';
   return fpm >= -60 ? t('sehr weich') : fpm >= -240 ? t('gut') : fpm >= -400 ? t('fest') : fpm >= -600 ? t('hart') : t('sehr hart');
 }
+// --- Flugbetrieb und Bahnskizze ---
+const escHtml = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+/** Bewertung und Abweichungen in einen Container schreiben (leer, wenn es keine Auswertung gibt). */
+function fillOps(box, grade, events, withLabel) {
+  box.innerHTML = '';
+  if (!grade) return;
+  const lvl = (events || []).reduce((m, e) => Math.max(m, e.level || 0), 0);
+  const head = document.createElement('div');
+  if (withLabel) {
+    const l = document.createElement('label'); l.textContent = t('Flugbetrieb');
+    head.appendChild(l);
+  } else {
+    const l = document.createElement('span'); l.className = 'sub'; l.textContent = t('Flugbetrieb') + ': ';
+    head.appendChild(l);
+  }
+  const g = document.createElement('span');
+  g.className = 'grade ' + (lvl >= 2 ? 'Hard' : lvl === 1 ? 'Mediocre' : 'Good');
+  g.textContent = grade;
+  head.appendChild(g);
+  box.appendChild(head);
+  (events || []).forEach(e => {
+    const d = document.createElement('div');
+    d.className = 'oe' + (e.level >= 2 ? ' l2' : '');
+    d.textContent = e.text;
+    box.appendChild(d);
+  });
+}
+/** Seitlicher Abstand als Text: „2,3 m links“ bzw. „auf der Mittellinie“. */
+function sideText(m) {
+  if (Math.abs(m) < 0.5) return t('auf der Mittellinie');
+  return `${de(Math.abs(m), 1)} m ` + (m > 0 ? t('rechts') : t('links'));
+}
+/**
+ * Draufsicht auf die Landebahn (Landerichtung von links nach rechts): Landestrecke, versetzte Schwelle, Aufsetzzone,
+ * Verlauf (gestrichelt in der Luft, durchgezogen am Boden), Aufsetzpunkt und wo das Flugzeug unter 30 kt war.
+ * Seitlich überhöht – sonst wäre die Bahn nur einen Strich breit.
+ */
+function rwySketch(r) {
+  const W = 320, H = 92, cy = 38, half = 11, padL = 10, padR = 10;
+  const lda = Math.max(100, r.landingDistanceM), disp = Math.max(0, r.displacedM || 0);
+  const xMin = -disp - Math.min(350, lda * 0.15), xMax = lda + Math.min(80, lda * 0.03);
+  const sx = (W - padL - padR) / (xMax - xMin);
+  const X = m => padL + (Math.min(xMax, Math.max(xMin, m)) - xMin) * sx;
+  const k = half / Math.max(5, (r.widthM || 45) / 2);
+  const Y = c => Math.min(H - 22, Math.max(4, cy + c * k));
+  const f = v => Number(v).toFixed(1);
+  const parts = [];
+  parts.push(`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img">`);
+  // Bahn
+  parts.push(`<rect x="${f(X(-disp))}" y="${cy - half}" width="${f(X(lda) - X(-disp))}" height="${half * 2}" rx="1.5" fill="#262b33" stroke="#323843"/>`);
+  if (disp > 0) parts.push(`<rect x="${f(X(-disp))}" y="${cy - half}" width="${f(X(0) - X(-disp))}" height="${half * 2}" fill="#1c2027"/>`);
+  // Aufsetzzone
+  parts.push(`<rect x="${f(X(0))}" y="${cy - half}" width="${f(X(r.touchdownZoneM) - X(0))}" height="${half * 2}" fill="rgba(63,214,138,.13)"/>`);
+  // Schwelle und Mittellinie
+  parts.push(`<line x1="${f(X(0))}" y1="${cy - half + 1}" x2="${f(X(0))}" y2="${cy + half - 1}" stroke="#e7e9ec" stroke-width="2.5"/>`);
+  parts.push(`<line x1="${f(X(0) + 4)}" y1="${cy}" x2="${f(X(lda) - 3)}" y2="${cy}" stroke="#5d6573" stroke-width="1" stroke-dasharray="6 5"/>`);
+  // Verlauf
+  const pts = (r.path || []);
+  const air = pts.filter(p => p[2] === 1), gnd = pts.filter(p => p[2] === 0);
+  const line = (arr, style) => arr.length > 1
+    ? `<polyline points="${arr.map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="none" ${style}/>` : '';
+  // Luftteil bis zum Aufsetzpunkt verbinden
+  if (air.length && gnd.length) air.push(gnd[0]);
+  parts.push(line(air, 'stroke="#9aa4b2" stroke-width="1.5" stroke-dasharray="3 3"'));
+  parts.push(line(gnd, 'stroke="#3fd68a" stroke-width="2"'));
+  // Unter 30 kt
+  if (r.slowedM != null) {
+    const sxp = X(r.slowedM);
+    parts.push(`<line x1="${f(sxp)}" y1="${cy - half - 3}" x2="${f(sxp)}" y2="${cy + half + 3}" stroke="#f2b43c" stroke-width="1.5"/>`);
+  }
+  // Aufsetzpunkt
+  const tx = X(r.touchdownM), ty = Y(r.centerlineOffsetM);
+  parts.push(`<circle cx="${f(tx)}" cy="${f(ty)}" r="4.5" fill="#3fd68a" stroke="#0c0e11" stroke-width="1.5"/>`);
+  // Beschriftung
+  const lab = (x, y, txt, anchor, color) =>
+    `<text x="${f(x)}" y="${y}" font-size="10.5" fill="${color || '#8b93a0'}" text-anchor="${anchor}" font-family="Segoe UI, system-ui, sans-serif">${escHtml(txt)}</text>`;
+  parts.push(lab(X(-disp) + 2, cy - half - 5, r.runway, 'start', '#e7e9ec'));
+  const tdTxt = `TD ${de(r.touchdownM)} m`;
+  const tdAnchor = tx < 60 ? 'start' : tx > W - 60 ? 'end' : 'middle';
+  parts.push(lab(tdAnchor === 'start' ? Math.max(2, tx - 4) : tdAnchor === 'end' ? Math.min(W - 2, tx + 4) : tx, cy + half + 16, tdTxt, tdAnchor, '#3fd68a'));
+  if (r.remainingM != null) {
+    const restTxt = t('Rest {0} m', de(r.remainingM));
+    // Rechts unten, außer der Aufsetzpunkt steht schon dort – dann darunter.
+    const clash = tdAnchor !== 'start' && tx > W - 150;
+    parts.push(lab(W - 2, clash ? cy + half + 30 : cy + half + 16, restTxt, 'end', '#f2b43c'));
+  }
+  parts.push('</svg>');
+  return parts.join('');
+}
+/** Bahnskizze mit Werten in einen Container schreiben (leer, wenn keine Bahn erkannt wurde). */
+function fillRunway(box, r, withLabel) {
+  box.innerHTML = '';
+  if (!r) return;
+  if (withLabel) {
+    const l = document.createElement('label'); l.textContent = t('Landung auf Bahn {0}', r.runway);
+    box.appendChild(l);
+  }
+  const pic = document.createElement('div');
+  pic.innerHTML = rwySketch(r);
+  box.appendChild(pic);
+  const rows = [
+    [t('Aufsetzpunkt'), t('{0} m hinter der Schwelle', de(r.touchdownM)) + ` (${t('Zone')} ${de(r.touchdownZoneM)} m)`],
+    [t('Mittellinie'), sideText(r.centerlineOffsetM)],
+  ];
+  if (r.thresholdHeightFt != null) rows.push([t('Über Schwelle'), `${de(r.thresholdHeightFt)} ft`]);
+  if (r.remainingM != null) rows.push([t('Restbahn'), t('{0} m ab 30 kt', de(r.remainingM))]);
+  const rv = document.createElement('div'); rv.className = 'rv num';
+  rows.forEach(([k, v]) => {
+    const a = document.createElement('span'); a.textContent = k;
+    const b = document.createElement('b'); b.textContent = v; b.style.fontWeight = '500';
+    rv.append(a, b);
+  });
+  box.appendChild(rv);
+  const h = document.createElement('div'); h.className = 'hint'; h.style.wordBreak = 'normal';
+  h.textContent = t('Seitlich überhöht dargestellt. Bahndaten: OurAirports – kleine Abweichungen zur Aerofly-Szenerie sind möglich.');
+  box.appendChild(h);
+}
 function rateClass(fpm) { return fpm == null ? '' : fpm >= -240 ? 'Good' : fpm >= -400 ? 'Mediocre' : 'Hard'; }
 let lbCurrent = null;
 function lbRoute(e) { return `${e.origin ?? '····'} → ${e.destination ?? '····'}`; }
@@ -1668,6 +1819,15 @@ async function openFlight(id) {
     const b = document.createElement('b'); b.textContent = v; if (cls) b.className = cls;
     d.append(l, b); sum.appendChild(d);
   });
+  const opsBox = $('lbdOps'); opsBox.innerHTML = '';
+  if (f.opsGrade) {
+    const o = document.createElement('div'); o.className = 'field ops'; opsBox.appendChild(o);
+    fillOps(o, f.opsGrade, f.opsEvents, true);
+  }
+  if (f.runwayLanding) {
+    const w = document.createElement('div'); w.className = 'field rwy'; opsBox.appendChild(w);
+    fillRunway(w, f.runwayLanding, true);
+  }
   $('lbdRoute').textContent = f.route ? 'Route: ' + f.route : '';
   const ph = $('lbdPhases');
   ph.innerHTML = f.phases.length ? '' : '<div class="hint">–</div>';
