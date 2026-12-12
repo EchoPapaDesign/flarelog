@@ -1512,6 +1512,22 @@ t.Test("Flugbetrieb: Kurven im Tiefflug lange vor dem Endanflug zählen nicht al
     t.Equal("", string.Join(" | ", a.OpsEvents!.Select(e => e.Text)));
 });
 
+t.Test("Bahnskizze: unplausibel spät erkanntes Aufsetzen ergibt keine Bahnauswertung", () =>
+{
+    // Wie ein früher Bericht (LEBB–LEAS, 13.11.): Bodenkontakt bei 120 kt, erkannt erst bei 31 kt.
+    var t0 = new DateTimeOffset(2026, 11, 13, 8, 10, 0, TimeSpan.Zero);
+    FlightSample S(int sec, double gs) => new(t0.AddSeconds(sec), 43.56, -6.03, 420, gs, 289, 289, 0, 0, 0);
+    var late = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) late.Add(S(i, i < 12 ? 120 : Math.Max(31, 120 - (i - 12) * 5)));
+    t.False(FlightOps.TouchdownPlausible(late, 30), "bei 31 kt statt 120 kt erkannt");
+    var normal = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) normal.Add(S(i, 132 - i * 0.3));   // Anflug mit leichtem Fahrtabbau
+    t.True(FlightOps.TouchdownPlausible(normal, 30), "normales Aufsetzen");
+    var slowGa = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) slowGa.Add(S(i, 70 - i * 0.5));    // C172: 70 → 55 kt im Flare
+    t.True(FlightOps.TouchdownPlausible(slowGa, 30), "langsames Abfangen einer Cessna");
+});
+
 t.Test("Flugbetrieb: starke Querneigung im Flug", () =>
 {
     var sim = new LandingSim(displacedFt: 0);

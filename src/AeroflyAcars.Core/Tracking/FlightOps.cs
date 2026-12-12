@@ -61,6 +61,11 @@ public static class FlightOps
     /// <summary>Weiter als so weit neben der Bahnachse passt die Landung nicht zu dieser Bahn.</summary>
     public const double MaxOffsetForRunwayM = 100;
     public const double DefaultWidthM = 45;
+    /// <summary>
+    /// Plausibilität: Ist das Flugzeug beim erkannten Aufsetzen schon über 25 % langsamer als 10 s davor, wurde das
+    /// Aufsetzen zu spät erkannt (so stark bremst kein Flugzeug in der Luft) – dann keine Bahnauswertung statt einer falschen.
+    /// </summary>
+    public const double MaxAirborneSlowdown = 0.25;
     private const double EarthRadiusM = 6371008.8;
     private const double MaxGapSec = 3;
 
@@ -105,7 +110,7 @@ public static class FlightOps
 
         var samples = t.Samples;
         int tdIdx = IndexOf(samples, td);
-        if (tdIdx < 0) return null;
+        if (tdIdx < 0 || !TouchdownPlausible(samples, tdIdx)) return null;
 
         // Überflughöhe der Schwelle: Höhe zwischen den zwei Messpunkten davor und dahinter, über der Aufsetzhöhe.
         // Bahnneigung zwischen Schwelle und Aufsetzpunkt aus den Bahnhöhen (falls bekannt).
@@ -379,6 +384,19 @@ public static class FlightOps
                 result = new RunResult(result.Count + r.Count, result.TotalSec + r.TotalSec, Math.Max(result.Peak, r.Peak), result.First ?? r.First);
         }
         return result;
+    }
+
+    /// <summary>False, wenn das Flugzeug am Aufsetzpunkt schon deutlich langsamer ist als 8–15 s davor.</summary>
+    public static bool TouchdownPlausible(IReadOnlyList<FlightSample> samples, int tdIdx)
+    {
+        var td = samples[tdIdx];
+        for (int i = tdIdx - 1; i >= 0; i--)
+        {
+            double back = (td.Time - samples[i].Time).TotalSeconds;
+            if (back < 8) continue;
+            return back > 15 || td.GroundSpeedKt >= samples[i].GroundSpeedKt * (1 - MaxAirborneSlowdown);
+        }
+        return true;
     }
 
     private static int IndexOf(IReadOnlyList<FlightSample> s, FlightSample x)

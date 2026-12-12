@@ -1623,7 +1623,7 @@ function fillOps(box, grade, events, withLabel) {
   const head = document.createElement('div');
   if (withLabel) {
     const l = document.createElement('label'); l.textContent = t('Flugbetrieb');
-    head.appendChild(l);
+    box.appendChild(l);
   } else {
     const l = document.createElement('span'); l.className = 'sub'; l.textContent = t('Flugbetrieb') + ': ';
     head.appendChild(l);
