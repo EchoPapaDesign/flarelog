@@ -31,6 +31,17 @@ public sealed class AcarsSettings
     public int SoundsLayout { get; set; }
     /// <summary>Lautstärke der Kabinenansagen in Prozent (0–100) – unabhängig von der Systemlautstärke, z. B. fürs Streamen.</summary>
     public int CabinVolume { get; set; } = 100;
+
+    /// <summary>
+    /// Pro Ansage (Dateiname, z. B. "Welcome_Onboard.wav"): "manual" = auf Knopfdruck im Ansagen-Panel (Standard, wie
+    /// bei einem PA-Panel im Cockpit), "auto" = automatisch in der passenden Flugphase, "off" = nie.
+    /// </summary>
+    public Dictionary<string, string> CabinModes { get; set; } = new();
+
+    public string CabinMode(string cue) =>
+        CabinModes.TryGetValue(cue, out var m) && m is CabinModeAuto or CabinModeOff ? m : CabinModeManual;
+
+    public const string CabinModeAuto = "auto", CabinModeManual = "manual", CabinModeOff = "off";
     /// <summary>Aufzeichnung erst mit dem Knopf „Start“ beginnen (sonst automatisch, sobald Aerofly Daten sendet).</summary>
     public bool ManualStart { get; set; }
     /// <summary>Flug bei Block on automatisch beenden und speichern (sonst erst mit „Beenden“).</summary>

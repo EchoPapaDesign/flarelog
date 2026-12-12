@@ -14,7 +14,8 @@ namespace AeroflyAcars.Runtime;
 public sealed record ActionResult(bool Ok, string Message, string? Text = null, object? Data = null);
 public sealed record SettingsUpdate(string? SimBriefUser, bool? Voice, bool? LoadSimBriefOnStart,
     string? AirlineUrl = null, string? AirlineApiKey = null, string? Language = null, bool? CabinAnnouncements = null,
-    bool? ManualStart = null, bool? AutoFinish = null, int? CabinVolume = null);
+    bool? ManualStart = null, bool? AutoFinish = null, int? CabinVolume = null, Dictionary<string, string>? CabinModes = null);
+public sealed record CabinPlayRequest(string? Cue);
 public sealed record SimBriefRequest(string? User);
 public sealed record WeatherRequest(string? Icao);
 public sealed record LogbookRequest(string? Id);
@@ -298,7 +299,9 @@ public sealed class AcarsEngine : IDisposable
     private void PlayCabin(IReadOnlyList<string> cues)
     {
         if (!Settings.CabinAnnouncements || _cabin is null) return;
-        foreach (var cue in cues) _cabin.Play(cue);
+        // Nur Ansagen, die automatisch kommen sollen – „auf Knopfdruck“ und „aus“ spielt die Flugphase nicht ab.
+        foreach (var cue in cues)
+            if (Settings.CabinMode(cue) == AcarsSettings.CabinModeAuto) _cabin.Play(cue);
     }
 
     // ---------- Bedienung (Display-Knöpfe, Konsole) ----------
@@ -1245,6 +1248,15 @@ public sealed class AcarsEngine : IDisposable
                 if (autoFinish && _tracker.IsFinished && !_reportSaved) SaveReportLocked();
             }
         }
+        if (update.CabinModes is { } modes)
+        {
+            foreach (var (cue, mode) in modes)
+            {
+                if (!CabinCues.All.Contains(cue)) continue;
+                if (mode is AcarsSettings.CabinModeAuto or AcarsSettings.CabinModeManual or AcarsSettings.CabinModeOff)
+                    Settings.CabinModes[cue] = mode;
+            }
+        }
         if (update.CabinAnnouncements is { } cabin)
         {
             Settings.CabinAnnouncements = cabin;
@@ -1431,6 +1443,25 @@ public sealed class AcarsEngine : IDisposable
         return new ActionResult(true, L("Testansage wird abgespielt.", "Playing a test announcement."));
     }
 
+    /// <summary>Eine Ansage auf Knopfdruck abspielen (eine laufende wird vorher beendet).</summary>
+    public ActionResult CabinPlay(string? cue)
+    {
+        if (cue is null || !CabinCues.All.Contains(cue)) return new ActionResult(false, L("Unbekannte Ansage.", "Unknown announcement."));
+        _cabin ??= new CabinAnnouncer();
+        if (!_cabin.Available) return new ActionResult(false, L("Tonausgabe ist auf diesem System nicht verfügbar.", "Sound output is not available on this system."));
+        if (CabinAnnouncer.Resolve(cue) is null) return new ActionResult(false, L("Ansage nicht gefunden.", "Announcement not found."));
+        _cabin.Stop();
+        _cabin.Play(cue);
+        return new ActionResult(true, L("Ansage wird abgespielt.", "Playing announcement."));
+    }
+
+    /// <summary>Laufende Ansage beenden.</summary>
+    public ActionResult CabinStop()
+    {
+        _cabin?.Stop();
+        return new ActionResult(true, L("Ansage gestoppt.", "Announcement stopped."));
+    }
+
     /// <summary>Mitgelieferte Ansagen wiederherstellen – ersetzt eigene Dateien gleichen Namens.</summary>
     public ActionResult RestoreSounds()
     {
@@ -1539,6 +1570,9 @@ public sealed class AcarsEngine : IDisposable
             arrRwy = a?.ArrivalRunway,
             rolloutM = a?.RolloutM,
             approachRating = a?.ApproachRating,
+            opsGrade = a?.OpsGrade,
+            opsEvents = a?.OpsEvents?.Select(e => new { level = e.Level, text = e.Text }),
+            runwayLanding = a?.RunwayLanding,
             blockOff = r.BlockOffUtc?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
             blockOn = r.BlockOnUtc?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
             track,
@@ -1918,6 +1952,7 @@ public sealed class AcarsEngine : IDisposable
                     },
                     voice = Settings.Voice,
                     cabin = Settings.CabinAnnouncements,
+                    cabinCues = CabinCues.All.Select(c => new { cue = c, mode = Settings.CabinMode(c) }),
                     manualStart = Settings.ManualStart,
                     cabinVolume = Settings.CabinVolume,
                     autoFinish = Settings.AutoFinish,

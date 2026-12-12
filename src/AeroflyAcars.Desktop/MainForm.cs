@@ -22,7 +22,8 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1400, 900);
         MinimumSize = new Size(1000, 640);
-        MaximumSize = new Size(1600, 1000);   // größer zerfällt das Layout (Testbericht AeRodri)
+        // Keine Obergrenze: „Maximieren“ füllt den ganzen Bildschirm (Windows 11). Gestartet wird immer im normalen
+        // Fenster – maximieren kann man es jederzeit über die Titelleiste.
         // Dort wieder öffnen, wo Flarelog zuletzt war – sofern das noch auf einem Bildschirm liegt.
         if (_engine.Settings.SavedWindow is { } w)
         {
@@ -32,7 +33,6 @@ internal sealed class MainForm : Form
             {
                 StartPosition = FormStartPosition.Manual;
                 Bounds = rect;
-                if (_engine.Settings.WindowMaximized) WindowState = FormWindowState.Maximized;
             }
         }
         BackColor = Background;

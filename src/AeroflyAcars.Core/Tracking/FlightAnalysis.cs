@@ -28,6 +28,13 @@ public sealed record FlightAnalysis
     public string? DaylightTakeoff { get; init; }
     public string? DaylightLanding { get; init; }
 
+    /// <summary>Flugbetriebs-Auswertung (nach der Landung): Abweichungen und Bewertung in Worten.</summary>
+    public List<OpsEvent>? OpsEvents { get; init; }
+    public string? OpsGrade { get; init; }
+
+    /// <summary>Landung auf der Bahn: Aufsetzpunkt, Mittellinie, Schwelle, Restbahn (wenn die Bahn bekannt ist).</summary>
+    public RunwayLanding? RunwayLanding { get; init; }
+
     public TimeSpan? TaxiOut { get; init; }
     public TimeSpan? TaxiIn { get; init; }
     public TimeSpan PausedTime { get; init; }
@@ -193,6 +200,8 @@ public sealed record FlightAnalysis
 
         // --- Bahnen ---
         string? depRwy = null, arrRwy = null;
+        RunwayLanding? rwyLanding = null;
+        double? arrRwyHeading = null;
         if (runways is not null)
         {
             var rollStart = t.Events.FirstOrDefault(e => e.PhaseChange && e.Phase == FlightPhase.TakeoffRoll)?.Time;
@@ -213,7 +222,14 @@ public sealed record FlightAnalysis
                 double track = after.Count >= 2
                     ? Geo.BearingDeg(after[0].Latitude, after[0].Longitude, after[^1].Latitude, after[^1].Longitude)
                     : td.TrackDeg;
-                arrRwy = runways.Match(arr, td.Latitude, td.Longitude, track)?.Ident;
+                if (runways.MatchRunway(arr, td.Latitude, td.Longitude, track) is { } m)
+                {
+                    arrRwy = m.End.Ident;
+                    arrRwyHeading = m.End.Latitude is { } la && m.End.Longitude is { } lo && m.Other.Latitude is { } lb && m.Other.Longitude is { } lob
+                        ? Geo.BearingDeg(la, lo, lb, lob)
+                        : m.End.HeadingTrue;
+                    rwyLanding = FlightOps.MeasureLanding(t, m.Runway, m.End, m.Other);
+                }
             }
         }
 
@@ -228,6 +244,9 @@ public sealed record FlightAnalysis
         var takeoffSample = t.Takeoff is { } tko ? samples.FirstOrDefault(s => s.Time >= tko) : null;
 
         // --- Rollzeiten ---
+        // --- Flugbetrieb (erst nach der Landung) ---
+        List<OpsEvent>? ops = td is not null ? FlightOps.Check(t, bounces, rwyLanding, arrRwyHeading) : null;
+
         var rollStartTime = t.Events.FirstOrDefault(e => e.PhaseChange && e.Phase == FlightPhase.TakeoffRoll)?.Time;
         var taxiInStart = t.Events.LastOrDefault(e => e.PhaseChange && e.Phase == FlightPhase.TaxiIn)?.Time;
 
@@ -246,6 +265,9 @@ public sealed record FlightAnalysis
             // Erst ab deutlich schneller als normal (Aerofly kennt 2×, 4×, 8× …) – kleinere Werte sind Messrauschen.
             MaxSimRate = maxRate < SimRateMinReportFactor ? 1 : Math.Round(maxRate * 2, MidpointRounding.AwayFromZero) / 2,
             SlewEvents = slews,
+            OpsEvents = ops,
+            OpsGrade = ops is not null ? FlightOps.Grade(ops) : null,
+            RunwayLanding = rwyLanding,
             DaylightTakeoff = Daylight(takeoffSample),
             DaylightLanding = Daylight(td),
             TaxiOut = t.BlockOff is { } bo && rollStartTime is { } rst ? rst - bo : null,

@@ -72,6 +72,26 @@ public static class ReportWriter
             sb.AppendLine($"  {L("Zeitraffer:", "Sim rate:"),-15}max. {a.MaxSimRate.ToString("0.#", De)}×");
             sb.AppendLine($"  Slew:          {a.SlewEvents}");
             sb.AppendLine($"  {L("Tageslicht:", "Daylight:"),-15}{a.DaylightTakeoff ?? "–"} → {a.DaylightLanding ?? "–"}");
+            if (a.RunwayLanding is { } rl)
+            {
+                sb.AppendLine();
+                sb.AppendLine(L($"Landung auf Bahn {rl.Runway}", $"Landing on runway {rl.Runway}"));
+                sb.AppendLine($"  {L("Aufsetzpunkt:", "Touchdown:"),-15}{rl.TouchdownM.ToString("N0", De)} m {L("hinter der Schwelle", "past the threshold")} " +
+                              $"({L("Aufsetzzone", "touchdown zone")} {rl.TouchdownZoneM.ToString("N0", De)} m)");
+                sb.AppendLine($"  {L("Mittellinie:", "Centreline:"),-15}{Side(rl.CenterlineOffsetM)}");
+                if (rl.ThresholdHeightFt is { } th)
+                    sb.AppendLine($"  {L("Über Schwelle:", "Over threshold:"),-15}{th.ToString("N0", De)} ft");
+                if (rl.RemainingM is { } rem)
+                    sb.AppendLine($"  {L("Restbahn:", "Runway left:"),-15}{rem.ToString("N0", De)} m {L("ab 30 kt", "from 30 kt")} " +
+                                  $"({L("Landestrecke", "landing distance")} {rl.LandingDistanceM.ToString("N0", De)} m)");
+            }
+            if (a.OpsGrade is not null && a.OpsEvents is { } ops)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"{L("Flugbetrieb:", "Flight operations:")} {a.OpsGrade}");
+                foreach (var e in ops)
+                    sb.AppendLine($"  {(e.Level >= 2 ? "!!" : " !")} {e.Text}");
+            }
         }
         sb.AppendLine();
 
@@ -141,6 +161,10 @@ public static class ReportWriter
         d = d.Duration();
         return $"{sign}{(int)d.TotalHours:00}:{d.Minutes:00}";
     }
+
+    private static string Side(double offsetM) =>
+        Math.Abs(offsetM) < 0.5 ? L("auf der Mittellinie", "on the centreline")
+        : $"{Math.Abs(offsetM).ToString("N1", De)} m {(offsetM > 0 ? L("rechts", "right") : L("links", "left"))}";
 
     private static string Num(double? v) => v is { } x ? x.ToString("N0", De) : "–";
 

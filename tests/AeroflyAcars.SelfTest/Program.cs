@@ -695,6 +695,39 @@ t.Test("Höhenmesser verstellt (Aerofly sendet die angezeigte Höhe): Sprung wir
     t.Near(1630, last!.AltitudeFt, 1);
 });
 
+t.Test("Kabinenansagen: Standard auf Knopfdruck, pro Ansage einstellbar, übersteht Speichern", () =>
+{
+    var st = new AeroflyAcars.Runtime.AcarsSettings();
+    foreach (var cue in CabinCues.All) t.Equal(AeroflyAcars.Runtime.AcarsSettings.CabinModeManual, st.CabinMode(cue));
+    st.CabinModes[CabinCues.CruiseAltitude] = "auto";
+    st.CabinModes[CabinCues.AfterTouchdown] = "off";
+    st.CabinModes[CabinCues.WelcomeOnboard] = "quatsch";
+    var json = System.Text.Json.JsonSerializer.Serialize(st, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    var back = System.Text.Json.JsonSerializer.Deserialize<AeroflyAcars.Runtime.AcarsSettings>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+    t.Equal("auto", back.CabinMode(CabinCues.CruiseAltitude));
+    t.Equal("off", back.CabinMode(CabinCues.AfterTouchdown));
+    t.Equal("manual", back.CabinMode(CabinCues.WelcomeOnboard));   // Unsinn gilt als Standard
+});
+
+t.Test("Rundflug in geringer Höhe (Ju 52 über Lugano): kein ständiger Wechsel zwischen Steigflug und Endanflug", () =>
+{
+    var tracker = new FlightTracker(null, 915);   // LSZA
+    var b = new SampleBuilder();
+    var start = new DateTimeOffset(2026, 12, 12, 21, 5, 0, TimeSpan.Zero);
+    double lat = 46.0, alt = 2050;
+    for (int i = 0; i < 600; i++)
+    {
+        // Leichtes Auf und Ab (±150 ft, alle 40 s) bei 100 kt um 1.100–1.400 ft über dem Platz
+        double a = alt + 150 * Math.Sin(i * 2 * Math.PI / 40);
+        lat += 100 / 3600.0 / 60.0;
+        var smp = b.Add(new GpsMessage("T", 8.91, lat, a / Geo.FeetPerMeter, 0, 100 / Geo.KnotsPerMeterPerSecond), start.AddSeconds(i));
+        if (smp is not null) tracker.Add(smp);
+    }
+    int flips = tracker.Events.Count(e => e.PhaseChange && e.Phase is FlightPhase.Climb or FlightPhase.Approach);
+    t.Range(flips, 0, 1, "Wechsel Steigflug/Endanflug");
+    t.Equal(0, tracker.GoArounds);
+});
+
 t.Test("Platzrunde: Sinken und Steigen hoch über dem Platz ist kein Durchstarten", () =>
 {
     var tracker = new FlightTracker(null, 800);
@@ -1450,6 +1483,107 @@ t.Test("Rollspur: Treppenstufen durch grob gerundete Positionen werden geglätte
     t.Equal(43.31, TrackSmoothing.ForDisplay(air)[1].Lat);
 });
 
+t.Test("Flugbetrieb: der saubere Testflug hat keine Abweichungen", () =>
+{
+    var tracker = Fly(null);
+    var a = FlightAnalysis.Analyze(tracker);
+    t.True(a.OpsEvents is not null, "Auswertung nach der Landung vorhanden");
+    t.Equal("", string.Join(" | ", a.OpsEvents!.Select(e => e.Text)));
+    t.Equal(FlightOps.Grade(Array.Empty<OpsEvent>()), a.OpsGrade);
+    t.True(a.RunwayLanding is null, "ohne Bahndaten keine Bahnskizze");
+});
+
+t.Test("Bahnskizze: Aufsetzpunkt, Mittellinie, Schwellenhöhe und Restbahn einer normalen Landung", () =>
+{
+    var sim = new LandingSim(displacedFt: 0);
+    sim.Approach(startAlongM: -6400);
+    var a = sim.Analyze();
+    var r = a.RunwayLanding;
+    t.True(r is not null, "Bahn erkannt");
+    t.Equal("36", r!.Runway);
+    t.Near(sim.ContactAlongM, r.TouchdownM, 80);
+    t.Range(r.TouchdownM, 250, 900, "Aufsetzpunkt in der Aufsetzzone");
+    t.Near(0, r.CenterlineOffsetM, 2);
+    t.Range(r.ThresholdHeightFt ?? -1, 30, 80, "Überflughöhe der Schwelle");
+    t.Equal(900.0, r.TouchdownZoneM);
+    t.True(r.RemainingM is > 1500 and < 3500, "Restbahn");
+    t.True(r.Path.Count > 10 && r.Path.Any(p => p[2] == 1) && r.Path.Any(p => p[2] == 0), "Verlauf mit Luft- und Bodenteil");
+    t.Equal("", string.Join(" | ", a.OpsEvents!.Select(e => e.Text)));
+});
+
+t.Test("Bahnskizze: lange Landung neben der Mittellinie, versetzte Schwelle", () =>
+{
+    var sim = new LandingSim(displacedFt: 1000, offsetM: 18);
+    sim.Approach(startAlongM: -5300);
+    var a = sim.Analyze();
+    var r = a.RunwayLanding!;
+    t.Near(305, r.DisplacedM, 2);
+    t.Near(sim.ContactAlongM - 305, r.TouchdownM, 80);
+    t.Near(18, r.CenterlineOffsetM, 2);   // rechts der Mittellinie (in Landerichtung)
+    var codes = a.OpsEvents!.Select(e => e.Code + e.Level).OrderBy(c => c).ToList();
+    t.Equal("centerline1,long1", string.Join(",", codes));
+    t.Equal(FlightOps.Grade(new[] { new OpsEvent("x", 1, "") }), a.OpsGrade);
+});
+
+t.Test("Flugbetrieb: hohe Sinkrate unter 1.000 ft und Querneigung unter 500 ft", () =>
+{
+    var sim = new LandingSim(displacedFt: 0);
+    sim.Approach(startAlongM: -5800, steepBetweenFt: (900, 600), rollBetweenFt: (400, 250), rollDeg: 22);
+    var a = sim.Analyze();
+    var codes = a.OpsEvents!.Select(e => e.Code + e.Level).OrderBy(c => c).ToList();
+    t.True(codes.Contains("sink1"), "Sinkrate: " + string.Join(",", codes));
+    t.True(codes.Contains("unstable1"), "nicht stabilisiert: " + string.Join(",", codes));
+    t.False(codes.Any(c => c.StartsWith("bank")), "22° sind keine starke Querneigung");
+});
+
+t.Test("Flugbetrieb: Kurven im Tiefflug lange vor dem Endanflug zählen nicht als instabiler Anflug", () =>
+{
+    var sim = new LandingSim(displacedFt: 0);
+    sim.LowLevelBeforeApproach(heightFt: 400, bankSeconds: 30, straightSeconds: 100, rollDeg: 25);
+    var a = sim.Analyze();
+    t.True(a.RunwayLanding is not null, "Landung auf der Bahn");
+    t.Equal("", string.Join(" | ", a.OpsEvents!.Select(e => e.Text)));
+});
+
+t.Test("Bahnskizze: unplausibel spät erkanntes Aufsetzen ergibt keine Bahnauswertung", () =>
+{
+    // Wie ein früher Bericht (LEBB–LEAS, 13.11.): Bodenkontakt bei 120 kt, erkannt erst bei 31 kt.
+    var t0 = new DateTimeOffset(2026, 11, 13, 8, 10, 0, TimeSpan.Zero);
+    FlightSample S(int sec, double gs) => new(t0.AddSeconds(sec), 43.56, -6.03, 420, gs, 289, 289, 0, 0, 0);
+    var late = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) late.Add(S(i, i < 12 ? 120 : Math.Max(31, 120 - (i - 12) * 5)));
+    t.False(FlightOps.TouchdownPlausible(late, 30), "bei 31 kt statt 120 kt erkannt");
+    var normal = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) normal.Add(S(i, 132 - i * 0.3));   // Anflug mit leichtem Fahrtabbau
+    t.True(FlightOps.TouchdownPlausible(normal, 30), "normales Aufsetzen");
+    var slowGa = new List<FlightSample>();
+    for (int i = 0; i <= 30; i++) slowGa.Add(S(i, 70 - i * 0.5));    // C172: 70 → 55 kt im Flare
+    t.True(FlightOps.TouchdownPlausible(slowGa, 30), "langsames Abfangen einer Cessna");
+});
+
+t.Test("Flugbetrieb: starke Querneigung im Flug", () =>
+{
+    var sim = new LandingSim(displacedFt: 0);
+    sim.Cruise(seconds: 20, rollDeg: 50, endAlongM: -6400);
+    sim.Approach(startAlongM: -6400);
+    var a = sim.Analyze();
+    var bank = a.OpsEvents!.Single(e => e.Code == "bank");
+    t.Equal(2, bank.Level);
+});
+
+t.Test("Bahnskizze und Flugbetrieb überstehen Speichern und Laden des Berichts", () =>
+{
+    var sim = new LandingSim(displacedFt: 1000, offsetM: 18);
+    sim.Approach(startAlongM: -5300);
+    var report = FlightReportBuilder.Build(sim.Tracker, DateTimeOffset.UnixEpoch, runways: sim.Runways);
+    var back = System.Text.Json.JsonSerializer.Deserialize<FlightReport>(ReportWriter.ToJson(report), ReportWriter.JsonOptions)!;
+    t.Equal(report.Analysis!.RunwayLanding!.TouchdownM, back.Analysis!.RunwayLanding!.TouchdownM);
+    t.Equal(report.Analysis.OpsEvents!.Count, back.Analysis.OpsEvents!.Count);
+    t.Equal(report.Analysis.OpsGrade, back.Analysis.OpsGrade);
+    var text = ReportWriter.ToText(report);
+    t.True(text.Contains("36") && text.Contains(report.Analysis.OpsGrade!), "Textbericht enthält Bahn und Bewertung");
+});
+
 return t.Summary();
 
 static FlightTracker Fly(FlightPlan? plan) => FlyWith(plan, null, null, out _);
@@ -1542,4 +1676,102 @@ internal sealed class TestRunner
 
     public T Is<T>(object? value) where T : class =>
         value as T ?? throw new Exception($"erwartet {typeof(T).Name}, war {value?.GetType().Name ?? "null"}");
+}
+
+/// <summary>
+/// Kleine Landesimulation für die Flugbetriebs-Tests: Bahn 36 (Süd → Nord, 4,1 km, 150 ft breit, 600 ft hoch),
+/// Anflug mit 130 kt auf dem 3°-Gleitpfad, Abfangen ab 15 ft, Ausrollen und Rollen. Positionen als Meter ab Bahnanfang.
+/// </summary>
+internal sealed class LandingSim
+{
+    private const double RwyLat = 32.860, Lon = -97.0, Floor = 605;   // Bezugspunkt 5 ft über der Bahn
+    private const double MPerDegLat = 6371008.8 * Math.PI / 180;
+    private readonly SampleBuilder _b = new();
+    private readonly DateTimeOffset _start = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+    private readonly double _offsetDeg;
+    private int _sec;
+    private double _along, _alt, _gs = 130;
+
+    public FlightTracker Tracker { get; }
+    public RunwayDatabase Runways { get; }
+    public double ContactAlongM { get; private set; }
+
+    public LandingSim(double displacedFt, double offsetM = 0)
+    {
+        var csv = "\"id\",\"airport_ref\",\"airport_ident\",\"length_ft\",\"width_ft\",\"surface\",\"lighted\",\"closed\",\"le_ident\",\"le_latitude_deg\",\"le_longitude_deg\",\"le_elevation_ft\",\"le_heading_degT\",\"le_displaced_threshold_ft\",\"he_ident\",\"he_latitude_deg\",\"he_longitude_deg\",\"he_elevation_ft\",\"he_heading_degT\",\"he_displaced_threshold_ft\"\n" +
+                  "1,1,\"XOPS\",13500,150,\"CON\",1,0,\"36\",32.860,-97.0,600,0," + (displacedFt > 0 ? displacedFt.ToString(System.Globalization.CultureInfo.InvariantCulture) : "") +
+                  ",\"18\",32.897,-97.0,600,180,\n";
+        Runways = RunwayDatabase.ParseCsv(new StringReader(csv));
+        var apt = new Airport("XOPS", "Testplatz", "large_airport", 32.88, -97.0, 607, null, "XOPS");
+        Tracker = new FlightTracker(null, null, new AirportDatabase(new[] { apt }), Runways);
+        _offsetDeg = offsetM / (MPerDegLat * Math.Cos(32.88 * Math.PI / 180));
+    }
+
+    public FlightAnalysis Analyze() => FlightAnalysis.Analyze(Tracker, Runways);
+
+    private void Step(double vsFpm, double rollDeg = 0, double decelKt = 0)
+    {
+        _gs = Math.Max(0, _gs - decelKt);
+        _along += _gs * Geo.MetersPerNm / 3600;
+        _alt = Math.Max(Floor, _alt + vsFpm / 60);
+        var now = _start.AddSeconds(++_sec);
+        _b.Add(new AttitudeMessage("T", 0, vsFpm < -300 ? -2 : 2, rollDeg), now);
+        var smp = _b.Add(new GpsMessage("T", Lon + _offsetDeg, RwyLat + _along / MPerDegLat, Math.Round(_alt / Geo.FeetPerMeter, 1), 0,
+            _gs / Geo.KnotsPerMeterPerSecond), now);
+        if (smp is not null) Tracker.Add(smp);
+    }
+
+    private double Height => _alt - Floor;
+
+    /// <summary>Geradeausflug auf 1.150 ft (über dem Endanflugfenster), optional mit Querneigung; endet bei <paramref name="endAlongM"/>.</summary>
+    public void Cruise(int seconds, double rollDeg, double endAlongM)
+    {
+        const int straight = 40;
+        _along = endAlongM - (seconds + straight) * _gs * Geo.MetersPerNm / 3600;
+        _alt = Floor + 1150;
+        for (int i = 0; i < seconds; i++) Step(0, rollDeg);
+        for (int i = 0; i < straight; i++) Step(0);
+    }
+
+    /// <summary>Endanflug ab 1.150 ft, Abfangen, Aufsetzen, Ausrollen und Rollen.</summary>
+    public void Approach(double startAlongM, (double Top, double Bottom)? steepBetweenFt = null,
+        (double Top, double Bottom)? rollBetweenFt = null, double rollDeg = 0)
+    {
+        if (_sec == 0) { _along = startAlongM; _alt = Floor + 1150; }
+        Step(-690);
+        while (Height > 15)
+        {
+            double vs = steepBetweenFt is { } st && Height <= st.Top && Height >= st.Bottom ? -1400 : -690;
+            double roll = rollBetweenFt is { } rb && Height <= rb.Top && Height >= rb.Bottom ? rollDeg : 0;
+            Step(vs, roll);
+        }
+        while (Height > 0.01) Step(-200);
+        ContactAlongM = _along;
+        Rollout();
+    }
+
+    /// <summary>Tiefflug auf konstanter Höhe mit Kurve, lange geradeaus, dann Sinkflug zur Bahn.</summary>
+    public void LowLevelBeforeApproach(double heightFt, int bankSeconds, int straightSeconds, double rollDeg)
+    {
+        _gs = 100;
+        double sinkSec = heightFt / 500 * 60;
+        double needed = (bankSeconds + straightSeconds + sinkSec + 5) * _gs * Geo.MetersPerNm / 3600;
+        _along = 400 - needed;
+        _alt = Floor + heightFt;
+        Step(0);
+        for (int i = 0; i < bankSeconds; i++) Step(0, rollDeg);
+        for (int i = 0; i < straightSeconds; i++) Step(0);
+        while (Height > 15) Step(-500);
+        while (Height > 0.01) Step(-200);
+        ContactAlongM = _along;
+        Rollout();
+    }
+
+    private void Rollout()
+    {
+        for (int i = 0; i < 80 && _gs > 15; i++) Step(0, 0, decelKt: 3);
+        for (int i = 0; i < 40; i++) Step(0);
+        for (int i = 0; i < 20; i++) Step(0, 0, decelKt: 2);
+        for (int i = 0; i < 30; i++) Step(0);
+    }
 }
