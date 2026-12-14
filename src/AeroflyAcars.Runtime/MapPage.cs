@@ -666,6 +666,7 @@ public static class MapPage
       <b id="lbdTitle"></b>
       <span id="lbdDate" class="lb-sub"></span>
       <span class="spacer"></span>
+      <button class="btn" id="btnLbShare">Bild teilen</button>
       <button class="btn warn" id="btnLbDelete">Flug löschen</button>
       <button class="btn" id="btnLbClose2">Schließen</button>
     </div>
@@ -699,6 +700,10 @@ const $ = id => document.getElementById(id);
 // Sprache: Texte stehen auf Deutsch im Code, EN übersetzt sie (Schlüssel = deutscher Text, Platzhalter {0}, {1}).
 let LANG = 'de';
 const EN = {
+"Anflug": "Approach",
+"Bild teilen": "Share image",
+"Bild gespeichert.": "Image saved.",
+"Bild gespeichert und in die Zwischenablage kopiert.": "Image saved and copied to the clipboard.",
 "Gleitpfad": "Glide path",
 "auf dem Pfad": "on the path",
 "{0} ft zu hoch": "{0} ft high",
@@ -1704,7 +1709,7 @@ function fillCueModes(st) {
  * das eigene Flugzeug als weißes Dreieck (wie auf der Karte) – geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet,
  * sonst wäre der Pfad fast flach.
  */
-function glideSvg(g, hist) {
+function glideSvg(g, hist, noPlane) {
   const W = 340, H = 130, gy = 108, thrX = 292, leftX = 14, rwyEnd = 334;
   const maxNm = 5.5, ftPerNm = 6076.12;
   const tan = Math.tan(g.pathDeg * Math.PI / 180);
@@ -1734,6 +1739,7 @@ function glideSvg(g, hist) {
   if (hist && hist.length > 1) {
     p.push(`<polyline points="${hist.map(h => f(X(h[0])) + ',' + f(Y(h[1]))).join(' ')}" fill="none" stroke="#3fd68a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
   }
+  if (noPlane) { p.push('</svg>'); return p.join(''); }
   // Flugzeug: weißes Dreieck, geneigt wie der Sinkwinkel (in der überhöhten Darstellung)
   const ax = X(g.distanceNm), ay = Y(g.heightFt);
   const slope = Math.tan(g.flightPathDeg * Math.PI / 180) * ftPerNm * ky / kx;
@@ -1767,6 +1773,116 @@ function updateGlide(g) {
   $('glideTarget').innerHTML = `${escHtml(t('Soll'))} <b>${de(g.targetFt)} ft</b>`;
   $('glideIs').innerHTML = `${escHtml(t('Ist'))} <b>${de(g.heightFt)} ft</b>`;
   $('glideVs').innerHTML = `${escHtml(t('Sinkrate für Pfad'))} <b>${de(g.requiredVsFpm)} fpm</b>`;
+}
+/** Gespeichertes Anflugprofil als Seitenansicht (wie die Live-Anzeige, ohne Flugzeug). */
+function profileSvg(profile) {
+  const last = profile[profile.length - 1];
+  const g = { pathDeg: 3, distanceNm: last[0], heightFt: last[1], targetFt: 0, flightPathDeg: 0 };
+  return glideSvg(g, profile, true);
+}
+
+// ---------- Bild zum Teilen (Logbuch) ----------
+/** Strecke als Linienzug, eingepasst in ein Rechteck (einfache Projektion – für ein Bild genügt das). */
+function routeSvgPath(segs, x0, y0, w, h) {
+  const pts = segs.flat();
+  if (pts.length < 2) return null;
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  pts.forEach(([la, lo]) => { minLat = Math.min(minLat, la); maxLat = Math.max(maxLat, la); minLon = Math.min(minLon, lo); maxLon = Math.max(maxLon, lo); });
+  const k = Math.cos((minLat + maxLat) / 2 * Math.PI / 180);
+  const spanX = Math.max(1e-4, (maxLon - minLon) * k), spanY = Math.max(1e-4, maxLat - minLat);
+  const sc = Math.min(w / spanX, h / spanY) * 0.88;
+  const cx = x0 + w / 2, cy = y0 + h / 2, mLon = (minLon + maxLon) / 2, mLat = (minLat + maxLat) / 2;
+  const P = ([la, lo]) => [cx + (lo - mLon) * k * sc, cy - (la - mLat) * sc];
+  const f = v => v.toFixed(1);
+  const lines = segs.filter(sg => sg.length > 1).map(sg =>
+    `<polyline points="${sg.map(pt => P(pt).map(f).join(',')).join(' ')}" fill="none" stroke="#3fd68a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+  return { lines, start: P(pts[0]), end: P(pts[pts.length - 1]) };
+}
+/** Teilen-Bild (1200 × 675) als SVG-Text: Strecke, Kennzahlen, Bewertung, Anflug und Bahn. */
+function shareSvg(f) {
+  const e = f.entry, W = 1200, H = 675;
+  const font = 'font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif"';
+  const T = (x, y, txt, size, color, weight, anchor) =>
+    `<text x="${x}" y="${y}" ${font} font-size="${size}" fill="${color}" font-weight="${weight || 400}" text-anchor="${anchor || 'start'}">${escHtml(txt)}</text>`;
+  const p = [`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`];
+  p.push(`<rect width="${W}" height="${H}" fill="#0c0e11"/>`);
+  p.push(`<rect x="20" y="20" width="${W - 40}" height="${H - 40}" rx="18" fill="#12151A" stroke="#262b33"/>`);
+  // Kopf
+  p.push(T(56, 84, lbRoute(e), 40, '#e7e9ec', 600));
+  p.push(T(56, 116, [e.aircraft, fmtDate(e.date), e.flight].filter(Boolean).join(' · '), 18, '#8b93a0'));
+  p.push(T(W - 56, 80, 'Flarelog', 22, '#3fd68a', 600, 'end'));
+  p.push(T(W - 56, 104, 'ACARS for Aerofly FS 4', 13, '#5d6573', 400, 'end'));
+  // Strecke
+  p.push(`<rect x="56" y="140" width="600" height="300" rx="12" fill="#0f1216" stroke="#1f242b"/>`);
+  const segs = (f.track || []).map(sg => sg.map(pt => [pt[0], pt[1]])).filter(sg => sg.length);
+  const rt = routeSvgPath(segs, 76, 160, 560, 260);
+  if (rt) {
+    p.push(rt.lines);
+    p.push(`<circle cx="${rt.start[0].toFixed(1)}" cy="${rt.start[1].toFixed(1)}" r="6" fill="#0c0e11" stroke="#3fd68a" stroke-width="3"/>`);
+    p.push(`<circle cx="${rt.end[0].toFixed(1)}" cy="${rt.end[1].toFixed(1)}" r="6" fill="#3fd68a"/>`);
+    if (e.origin) p.push(T(rt.start[0] + 10, rt.start[1] - 10, e.origin, 15, '#e7e9ec', 600));
+    if (e.destination && e.destination !== e.origin) p.push(T(rt.end[0] + 10, rt.end[1] - 10, e.destination, 15, '#e7e9ec', 600));
+  }
+  // Kennzahlen
+  const rc = rateClass(e.landingRateFpm), rateColor = rc === 'Good' ? '#3fd68a' : rc === 'Mediocre' ? '#f2b43c' : rc === 'Hard' ? '#e5484d' : '#e7e9ec';
+  p.push(T(690, 168, t('Landerate').toUpperCase(), 13, '#8b93a0'));
+  p.push(T(690, 222, e.landingRateFpm != null ? `${de(e.landingRateFpm)} fpm` : '–', 50, '#e7e9ec', 600));
+  p.push(T(W - 56, 222, rateText(e.landingRateFpm), 26, rateColor, 600, 'end'));
+  const stats = [[t('Flugzeit'), fmtHm(e.airMin)], [t('Blockzeit'), fmtHm(e.blockMin)],
+    [t('Distanz'), e.distanceNm != null ? `${de(e.distanceNm)} nm` : '–'], [t('Max. Höhe'), f.maxAltFt != null ? fmtAlt(f.maxAltFt) : '–']];
+  stats.forEach(([k, v], i) => {
+    const x = 690 + (i % 2) * 232, y = 268 + Math.floor(i / 2) * 58;
+    p.push(T(x, y, k.toUpperCase(), 12, '#8b93a0'));
+    p.push(T(x, y + 26, v, 22, '#e7e9ec', 500));
+  });
+  if (f.opsGrade) {
+    const lvl = (f.opsEvents || []).reduce((m, ev) => Math.max(m, ev.level || 0), 0);
+    p.push(T(690, 404, t('Flugbetrieb').toUpperCase(), 12, '#8b93a0'));
+    p.push(T(690, 432, f.opsGrade, 22, lvl >= 2 ? '#e5484d' : lvl === 1 ? '#f2b43c' : '#3fd68a', 600));
+  }
+  // Anflug und Bahn
+  const rl = f.runwayLanding;
+  const nest = (svg, x, y, w, h) => svg.replace('<svg ', `<svg x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet" `);
+  if (rl && Array.isArray(rl.profile) && rl.profile.length > 3) {
+    p.push(T(56, 478, `${t('Anflug').toUpperCase()} · ${e.destination || ''} ${rl.runway}`, 13, '#8b93a0'));
+    p.push(nest(profileSvg(rl.profile), 46, 488, 560, 150));
+  }
+  if (rl) {
+    p.push(T(690, 478, `${t('Landung auf Bahn {0}', rl.runway).toUpperCase()}`, 13, '#8b93a0'));
+    p.push(nest(rwySketch(rl), 680, 492, 464, 110));
+    p.push(T(690, 628, `TD ${de(rl.touchdownM)} m · ${sideText(rl.centerlineOffsetM)}` + (rl.thresholdHeightFt != null ? ` · ${t('Über Schwelle')} ${de(rl.thresholdHeightFt)} ft` : ''), 14, '#8b93a0'));
+  }
+  p.push('</svg>');
+  return p.join('');
+}
+let lbShareData = null;
+async function shareFlight() {
+  const f = lbShareData;
+  if (!f) return;
+  const svg = shareSvg(f);
+  const e = f.entry;
+  const name = [(e.date || '').slice(0, 10), e.origin, e.destination].filter(Boolean).join('_') || 'flight';
+  try {
+    const img = new Image();
+    await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+    const c = document.createElement('canvas'); c.width = 1200; c.height = 675;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const png = c.toDataURL('image/png');
+    const res = await api('/api/share-image', { name, png });
+    let copied = false;
+    try {
+      const blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+      if (blob && navigator.clipboard && window.ClipboardItem) {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        copied = true;
+      }
+    } catch (_) { /* Zwischenablage nicht erlaubt – das gespeicherte Bild reicht */ }
+    snack(res.ok ? (copied ? t('Bild gespeichert und in die Zwischenablage kopiert.') : t('Bild gespeichert.')) : res.message, res.ok);
+  } catch (_) {
+    // Falls das Umwandeln in PNG nicht geht (manche Browser-Engines): das Bild als SVG speichern
+    const res = await api('/api/share-image', { name, svg });
+    snack(res.ok ? t('Bild gespeichert.') : res.message, res.ok);
+  }
 }
 // ---------- Logbuch ----------
 let lbEntries = [], lbMap = null, lbLayer = null;
@@ -1891,6 +2007,12 @@ function fillRunway(box, r, withLabel) {
     const l = document.createElement('label'); l.textContent = t('Landung auf Bahn {0}', r.runway);
     box.appendChild(l);
   }
+  // Anflug von der Seite (gespeichertes Profil), darunter die Bahn von oben
+  if (Array.isArray(r.profile) && r.profile.length > 3) {
+    const pf = document.createElement('div');
+    pf.innerHTML = profileSvg(r.profile);
+    box.appendChild(pf);
+  }
   const pic = document.createElement('div');
   pic.innerHTML = rwySketch(r);
   box.appendChild(pic);
@@ -1973,6 +2095,7 @@ async function openFlight(id) {
   if (!res.ok) { snack(res.message, false); return; }
   const f = res.data, e = f.entry;
   lbCurrent = e.id;
+  lbShareData = f;
   $('lbList').style.display = 'none';
   $('lbDetail').style.display = 'flex';
   $('lbdTitle').textContent = lbRoute(e) + (e.flight ? ` · ${e.flight}` : '');
@@ -2053,6 +2176,7 @@ $('btnLbClose2').onclick = closeLogbook;
 $('btnLbBack').onclick = () => { $('lbDetail').style.display = 'none'; $('lbList').style.display = 'block'; };
 // input und keyup: manche Web-Ansichten (macOS) melden Eingaben verzögert oder nur eins von beiden.
 ['input', 'keyup', 'change', 'search'].forEach(ev => $('lbFilter').addEventListener(ev, renderLogbook));
+$('btnLbShare').onclick = () => shareFlight();
 $('btnLbDelete').onclick = async () => {
   if (!lbCurrent || !(await ask(t('Diesen Flug endgültig löschen? Der Bericht wird aus dem Berichtsordner entfernt.'), t('Löschen'), true))) return;
   const res = await api('/api/logbook/delete', { id: lbCurrent });

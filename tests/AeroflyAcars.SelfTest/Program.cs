@@ -1592,6 +1592,12 @@ t.Test("Bahnskizze: Aufsetzpunkt, Mittellinie, Schwellenhöhe und Restbahn einer
     t.Equal(900.0, r.TouchdownZoneM);
     t.True(r.RemainingM is > 1500 and < 3500, "Restbahn");
     t.True(r.Path.Count > 10 && r.Path.Any(p => p[2] == 1) && r.Path.Any(p => p[2] == 0), "Verlauf mit Luft- und Bodenteil");
+    // Gespeichertes Anflugprofil für das Logbuch: ab Beginn des Endanflugs (≈ 3,5 NM) bis zum Aufsetzen
+    t.True(r.Profile.Count > 20, "Anflugprofil gespeichert");
+    t.Range(r.Profile[0][0], 3.2, 3.6, "Profil beginnt beim Endanflug");
+    t.Range(r.Profile[0][1], 1100, 1200, "Höhe über der Schwelle am Anfang");
+    t.Range(r.Profile[^1][1], 0, 15, "Profil endet am Aufsetzpunkt");
+    t.True(r.Profile.Zip(r.Profile.Skip(1)).All(pr => pr.Second[0] < pr.First[0]), "Entfernung nimmt ab");
     t.Equal("", string.Join(" | ", a.OpsEvents!.Select(e => e.Text)));
 });
 
