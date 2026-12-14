@@ -1,5 +1,19 @@
 # Changes
 
+## 0.9.0-beta.14 – Glide path on approach
+
+- **Glide path display:** From 5 NM before the runway, a side view of the approach appears at the top right of the
+  map: runway, 3° glide path (grey dashed, with a tolerance band), the track flown so far in green and your aircraft
+  as a white triangle, tilted like the current descent angle. The top right shows "on the path" or how many feet high
+  or low (green, amber, red like an ILS), below that target and actual height and the sink rate that holds the path at
+  the current groundspeed. Works on every runway with coordinates – no ILS needed, ideal for VFR. Flarelog detects
+  the runway itself (roughly on the extended centreline and in landing direction). Heights refer to the threshold
+  elevation from OurAirports.
+- **"Stop announcement" now works on Windows:** Previously the stop had to wait until the running announcement had
+  finished – another announcement button only took effect afterwards too, and closing the window during an
+  announcement could briefly show "Not responding". Now "Stop announcement" stops immediately, and another button
+  starts the new announcement right away.
+
 ## 0.9.0-beta.13 – Flight operations check, runway landing, announcements on demand
 
 > **Important – cabin announcements no longer play automatically.** From this version on, Flarelog does not play any

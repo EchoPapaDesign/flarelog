@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.9.0-beta.14 – Gleitpfad im Anflug
+
+- **Gleitpfad-Anzeige:** Ab 5 NM vor der Bahn erscheint oben rechts auf der Karte eine Seitenansicht des Anflugs:
+  Bahn, 3°-Gleitpfad (grau gestrichelt, mit Toleranzband), die bisher geflogene Spur in Grün und das eigene
+  Flugzeug als weißes Dreieck, geneigt wie der aktuelle Sinkwinkel. Oben rechts steht „auf dem Pfad“ bzw. wie viele
+  Fuß zu hoch oder zu tief (grün, gelb, rot wie beim ILS), darunter Soll- und Ist-Höhe sowie die Sinkrate, die bei der
+  aktuellen Groundspeed den Pfad hält. Funktioniert an jeder Bahn mit Koordinaten – auch ohne ILS, ideal für VFR.
+  Die Bahn erkennt Flarelog selbst (ungefähr auf der verlängerten Mittellinie und in Landerichtung). Höhen beziehen
+  sich auf die Schwellenhöhe aus OurAirports.
+- **„Ansage stoppen“ funktioniert jetzt unter Windows:** Bisher musste der Stopp warten, bis die laufende Ansage
+  zu Ende war – auch ein anderer Ansage-Knopf kam erst danach an, und beim Schließen während einer Ansage konnte das
+  Fenster kurz „Keine Rückmeldung“ zeigen. Jetzt bricht „Ansage stoppen“ sofort ab, und ein anderer Knopf startet
+  sofort die neue Ansage.
+
 ## 0.9.0-beta.13 – Flugbetriebs-Auswertung, Landung auf der Bahn, Ansagen auf Knopfdruck
 
 > **Wichtig – Kabinenansagen kommen jetzt nicht mehr automatisch.** Ab dieser Version spielt Flarelog keine Ansage
