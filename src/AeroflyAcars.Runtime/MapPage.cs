@@ -1701,7 +1701,7 @@ function fillCueModes(st) {
 // ---------- Gleitpfad im Anflug (Seitenansicht) ----------
 /**
  * Seitenansicht: Bahn rechts, 3°-Soll-Pfad grau gestrichelt mit Toleranzband, die bisher geflogene Spur grün,
- * das eigene Flugzeug als rotes Dreieck – geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet,
+ * das eigene Flugzeug als weißes Dreieck (wie auf der Karte) – geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet,
  * sonst wäre der Pfad fast flach.
  */
 function glideSvg(g, hist) {
@@ -1734,13 +1734,13 @@ function glideSvg(g, hist) {
   if (hist && hist.length > 1) {
     p.push(`<polyline points="${hist.map(h => f(X(h[0])) + ',' + f(Y(h[1]))).join(' ')}" fill="none" stroke="#3fd68a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
   }
-  // Flugzeug: rotes Dreieck, geneigt wie der Sinkwinkel (in der überhöhten Darstellung)
+  // Flugzeug: weißes Dreieck, geneigt wie der Sinkwinkel (in der überhöhten Darstellung)
   const ax = X(g.distanceNm), ay = Y(g.heightFt);
   const slope = Math.tan(g.flightPathDeg * Math.PI / 180) * ftPerNm * ky / kx;
   const rot = Math.max(-60, Math.min(60, Math.atan(slope) * 180 / Math.PI));
   // Lot vom Flugzeug auf den Pfad
   p.push(`<line x1="${f(ax)}" y1="${f(ay)}" x2="${f(ax)}" y2="${f(Y(g.targetFt))}" stroke="#f2b43c" stroke-width="1.2" stroke-dasharray="2 2"/>`);
-  p.push(`<g transform="translate(${f(ax)},${f(ay)}) rotate(${f(rot)})"><polygon points="13,0 -9,-8 -4,0 -9,8" fill="#e5484d" stroke="#0c0e11" stroke-width="1.2"/></g>`);
+  p.push(`<g transform="translate(${f(ax)},${f(ay)}) rotate(${f(rot)})"><polygon points="13,0 -9,-8 -4,0 -9,8" fill="#ffffff" stroke="#0c0e11" stroke-width="1.2"/></g>`);
   p.push('</svg>');
   return p.join('');
 }
