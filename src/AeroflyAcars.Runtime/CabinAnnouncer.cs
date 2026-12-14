@@ -319,11 +319,10 @@ public sealed class CabinAnnouncer : IDisposable
     {
         try
         {
-            if (OperatingSystem.IsWindows())
-            {
-                _stopSignal.Set();
-                PlaySound(null, IntPtr.Zero, 0);
-            }
+            // Windows: nur das Signal setzen – der Ansage-Thread beendet den Ton selbst. Ein PlaySound-Aufruf von hier
+            // aus müsste warten, bis Windows den Ton freigibt (bei SND_SYNC bis zum Ende der Ansage), und würde den
+            // Aufrufer blockieren – beim Schließen des Fensters bis zu „Keine Rückmeldung“.
+            if (OperatingSystem.IsWindows()) _stopSignal.Set();
             else if (_current is { HasExited: false } p) p.Kill();
         }
         catch (Exception)
