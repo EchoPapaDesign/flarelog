@@ -33,6 +33,11 @@ public sealed record RunwayLanding
     public double? RemainingM { get; init; }
     /// <summary>Verlauf für die Skizze: [m ab Schwelle, m seitlich, 1 = in der Luft / 0 = am Boden].</summary>
     public List<double[]> Path { get; init; } = new();
+    /// <summary>
+    /// Anflugprofil für die Seitenansicht: [NM vor der Schwelle, ft über der Schwelle], vom Eindrehen auf den Endanflug
+    /// (höchstens 5,5 NM) bis zum Aufsetzen. Leer bei älteren Berichten.
+    /// </summary>
+    public List<double[]> Profile { get; init; } = new();
 }
 
 /// <summary>Flugbetriebs-Auswertung und Bahngeometrie der Landung – nur aus Werten, die Aerofly wirklich sendet.</summary>
@@ -75,7 +80,7 @@ public static class FlightOps
     /// Geometrie der Landung auf der erkannten Bahn. Null, wenn Koordinaten fehlen oder das Aufsetzen nicht auf dieser
     /// Bahn lag (z. B. Gras daneben oder abweichende Bahndaten).
     /// </summary>
-    public static RunwayLanding? MeasureLanding(FlightTracker t, Runway runway, RunwayEnd end, RunwayEnd other)
+    public static RunwayLanding? MeasureLanding(FlightTracker t, Runway runway, RunwayEnd end, RunwayEnd other, double? airportElevationFt = null)
     {
         var td = t.TouchdownSample;
         if (td is null || end.Latitude is not { } lat0 || end.Longitude is not { } lon0 ||
@@ -162,9 +167,39 @@ public static class FlightOps
             path.Add(new[] { Math.Round(al), Math.Round(cr, 1), i < tdIdx ? 1 : 0 });
         }
 
+        // Anflugprofil: vom Aufsetzen rückwärts, solange das Flugzeug im Endanflug war – höchstens 5,5 NM vor der Schwelle,
+        // im Keil um die verlängerte Mittellinie und ungefähr in Landerichtung (wie die Live-Anzeige). Höhe über der
+        // Schwelle aus den Bahndaten (sonst Flugplatzhöhe, zur Not die Aufsetzhöhe).
+        double thrElev = end.ElevationFt ?? airportElevationFt ?? td.AltitudeFt;
+        double rwyHdg = (Math.Atan2(ux, uy) * 180 / Math.PI + 360) % 360;
+        var profile = new List<double[]>();
+        int pFirst = tdIdx;
+        for (int i = tdIdx - 1; i >= 0; i--)
+        {
+            var smp = samples[i];
+            if ((td.Time - smp.Time).TotalMinutes > 10 || (samples[i + 1].Time - smp.Time).TotalSeconds > MaxGapSec) break;
+            var (al, cr) = Project(smp);
+            double before = -al;
+            if (before > GlidePathMonitor.KeepUntilNm * 1852) break;
+            if (Math.Abs(cr) > Math.Max(GlidePathMonitor.NearLateralM, Math.Tan(GlidePathMonitor.KeepOffsetDeg * Math.PI / 180) * Math.Max(0, before))) break;
+            if (smp.GroundSpeedKt > 30 && Geo.AngleDiff(smp.TrackDeg, rwyHdg) > GlidePathMonitor.KeepTrackDiffDeg) break;
+            pFirst = i;
+        }
+        if (tdIdx - pFirst >= 3)
+        {
+            int pCount = tdIdx - pFirst + 1;
+            int pStep = Math.Max(1, (int)Math.Ceiling(pCount / 200.0));
+            for (int i = pFirst; i <= tdIdx; i++)
+            {
+                if ((i - pFirst) % pStep != 0 && i != tdIdx) continue;
+                profile.Add(new[] { Math.Round(-Project(samples[i]).Along / 1852, 3), Math.Round(samples[i].AltitudeFt - thrElev) });
+            }
+        }
+
         return new RunwayLanding
         {
             Runway = end.Ident,
+            Profile = profile,
             LengthM = Math.Round(length),
             WidthM = Math.Round(width),
             DisplacedM = Math.Round(displaced),

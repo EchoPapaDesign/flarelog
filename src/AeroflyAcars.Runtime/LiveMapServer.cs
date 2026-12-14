@@ -26,6 +26,7 @@ namespace AeroflyAcars.Runtime;
 /// POST /api/cabin-test    → Kabinenansage zur Probe (Begrüßung)
 /// POST /api/cabin-play    → eine Ansage auf Knopfdruck {cue}
 /// POST /api/cabin-stop    → laufende Ansage beenden
+/// POST /api/share-image   → Bild zum Teilen speichern {name, png | svg}
 /// POST /api/soundpacks   → Kabinenbesatzungen (Standard + Zusatz-Packs von AeRodri)
 /// POST /api/soundpack    → Kabinenbesatzung wählen, ggf. vorher herunterladen ({ id }, leer = Standard)
 /// POST /api/simbrief-clear → geladenen SimBrief-Plan verwerfen
@@ -183,6 +184,7 @@ public sealed class LiveMapServer : IDisposable
                 "/api/cabin-test" => _engine.CabinTest(),
                 "/api/cabin-play" => _engine.CabinPlay(JsonSerializer.Deserialize<CabinPlayRequest>(json, Json)?.Cue),
                 "/api/cabin-stop" => _engine.CabinStop(),
+                "/api/share-image" => _engine.SaveShareImage(JsonSerializer.Deserialize<ShareImageRequest>(json, Json)),
                 "/api/soundpacks" => await _engine.SoundPackList().ConfigureAwait(false),
                 "/api/soundpack" => await _engine.SelectSoundPack(
                     JsonSerializer.Deserialize<SoundPackRequest>(json, Json)?.Id).ConfigureAwait(false),

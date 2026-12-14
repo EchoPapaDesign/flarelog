@@ -228,7 +228,7 @@ public sealed record FlightAnalysis
                     arrRwyHeading = m.End.Latitude is { } la && m.End.Longitude is { } lo && m.Other.Latitude is { } lb && m.Other.Longitude is { } lob
                         ? Geo.BearingDeg(la, lo, lb, lob)
                         : m.End.HeadingTrue;
-                    rwyLanding = FlightOps.MeasureLanding(t, m.Runway, m.End, m.Other);
+                    rwyLanding = FlightOps.MeasureLanding(t, m.Runway, m.End, m.Other, arr.ElevationFt);
                 }
             }
         }

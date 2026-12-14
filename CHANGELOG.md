@@ -1,5 +1,20 @@
 # Änderungen
 
+## 0.9.0-beta.15 – 3D-Ansicht, Anflug im Logbuch, Bild teilen
+
+- **3D-Ansicht im Logbuch:** Mit „3D“ oben rechts auf der Karte schwebt der Flugweg in seiner Höhe über dem Boden – mit
+  dünnen Linien zum Boden, so dass Steig-, Reise- und Sinkflug auf einen Blick zu sehen sind. Rechte Maustaste: drehen
+  und kippen, Mausrad: zoomen. **Satellit** (standardmäßig an) legt ein Satellitenbild unter den Flug (EOxCloudless,
+  Sentinel-2), **Gelände** zeigt Berge und Täler plastisch (Höhendaten: AWS Open Data). Die Höhe lässt sich überhöhen
+  (×1, ×3, ×10) – Flarelog wählt die Stufe passend zur Strecke, denn maßstabsgetreu wirkt ein langer Flug fast flach.
+  Funktioniert mit allen Flügen, auch älteren. Braucht eine Internetverbindung.
+- **Anflug im Logbuch:** Die Seitenansicht des Endanflugs (grüne Spur gegen den 3°-Pfad) wird beim Landen gespeichert
+  und erscheint im Logbuch und in der Landungsanzeige über der Bahnskizze – so lassen sich Anflüge vergleichen. Gilt
+  für Flüge ab dieser Version.
+- **Bild teilen:** Im Logbuch erzeugt „Bild teilen“ eine Grafik des Flugs – Strecke, Landerate, Bewertung, Zeiten,
+  Flugbetrieb, Anflug und Bahnskizze – und speichert sie in `Dokumente/Flarelog/Images` (wenn möglich auch in der
+  Zwischenablage, zum direkten Einfügen ins Forum).
+
 ## 0.9.0-beta.14 – Gleitpfad im Anflug
 
 - **Gleitpfad-Anzeige:** Ab 5 NM vor der Bahn erscheint oben rechts auf der Karte eine Seitenansicht des Anflugs:

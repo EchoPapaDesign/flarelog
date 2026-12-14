@@ -1,5 +1,20 @@
 # Changes
 
+## 0.9.0-beta.15 – 3D view, approach in the logbook, share image
+
+- **3D view in the logbook:** With "3D" at the top right of the map, the flight path floats at its altitude above the
+  ground – with thin lines down to the ground, so climb, cruise and descent are visible at a glance. Right mouse
+  button: rotate and tilt, mouse wheel: zoom. **Satellite** (on by default) puts satellite imagery under the flight
+  (EOxCloudless, Sentinel-2), **Terrain** shows mountains and valleys in relief (elevation data: AWS Open Data). Height
+  can be exaggerated (×1, ×3, ×10) – Flarelog picks the level to suit the route, because a long flight looks almost
+  flat at true scale. Works with all flights, including older ones. Needs an internet connection.
+- **Approach in the logbook:** The side view of the final approach (green track against the 3° path) is stored when
+  you land and appears in the logbook and the landing panel above the runway sketch – so you can compare approaches.
+  Applies to flights from this version on.
+- **Share image:** In the logbook, "Share image" creates a picture of the flight – route, landing rate, rating, times,
+  flight operations, approach and runway sketch – and saves it to `Documents/Flarelog/Images` (and, where possible, to
+  the clipboard for pasting straight into the forum).
+
 ## 0.9.0-beta.14 – Glide path on approach
 
 - **Glide path display:** From 5 NM before the runway, a side view of the approach appears at the top right of the

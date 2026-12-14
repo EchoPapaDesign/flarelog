@@ -16,6 +16,7 @@ public sealed record SettingsUpdate(string? SimBriefUser, bool? Voice, bool? Loa
     string? AirlineUrl = null, string? AirlineApiKey = null, string? Language = null, bool? CabinAnnouncements = null,
     bool? ManualStart = null, bool? AutoFinish = null, int? CabinVolume = null, Dictionary<string, string>? CabinModes = null);
 public sealed record CabinPlayRequest(string? Cue);
+public sealed record ShareImageRequest(string? Name, string? Png, string? Svg);
 public sealed record SimBriefRequest(string? User);
 public sealed record WeatherRequest(string? Icao);
 public sealed record LogbookRequest(string? Id);
@@ -1714,6 +1715,81 @@ public sealed class AcarsEngine : IDisposable
         {
             return new ActionResult(false, L("Support-Paket konnte nicht erstellt werden: ", "Could not create the support package: ") + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Bild zum Teilen speichern (PNG aus der Oberfläche, notfalls SVG) in Dokumente/Flarelog/Images und im Explorer
+    /// bzw. Finder anzeigen.
+    /// </summary>
+    public ActionResult SaveShareImage(ShareImageRequest? request)
+    {
+        if (request is null) return new ActionResult(false, L("Kein Bild erhalten.", "No image received."));
+        // Dateiname nur aus harmlosen Zeichen
+        var raw = request.Name ?? "";
+        var name = new string(raw.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').Take(60).ToArray());
+        if (name.Length == 0) name = "flight";
+        byte[] bytes;
+        string ext;
+        try
+        {
+            if (!string.IsNullOrEmpty(request.Png))
+            {
+                var b64 = request.Png;
+                int comma = b64.IndexOf(',');
+                if (b64.StartsWith("data:", StringComparison.Ordinal) && comma > 0) b64 = b64[(comma + 1)..];
+                if (b64.Length > 20_000_000) return new ActionResult(false, L("Bild ist zu groß.", "Image is too large."));
+                bytes = Convert.FromBase64String(b64);
+                // PNG-Signatur prüfen – es wird nur gespeichert, was wirklich ein PNG ist
+                if (bytes.Length < 8 || bytes[0] != 0x89 || bytes[1] != (byte)'P' || bytes[2] != (byte)'N' || bytes[3] != (byte)'G')
+                    return new ActionResult(false, L("Ungültiges Bild.", "Invalid image."));
+                ext = ".png";
+            }
+            else if (!string.IsNullOrEmpty(request.Svg) && request.Svg.Length < 5_000_000 && request.Svg.StartsWith("<svg", StringComparison.Ordinal))
+            {
+                bytes = System.Text.Encoding.UTF8.GetBytes(request.Svg);
+                ext = ".svg";
+            }
+            else return new ActionResult(false, L("Kein Bild erhalten.", "No image received."));
+        }
+        catch (FormatException)
+        {
+            return new ActionResult(false, L("Ungültiges Bild.", "Invalid image."));
+        }
+
+        try
+        {
+            var folder = Path.Combine(AppPaths.Documents, AppInfo.FolderName, "Images");
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, name + ext);
+            File.WriteAllBytes(path, bytes);
+            RevealFile(path);
+            return new ActionResult(true, L("Bild gespeichert: ", "Image saved: ") + Path.GetFileName(path), path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ActionResult(false, L("Bild konnte nicht gespeichert werden: ", "Could not save the image: ") + ex.Message);
+        }
+    }
+
+    /// <summary>Datei im Explorer bzw. Finder markiert anzeigen (Fehler werden ignoriert – das Bild ist ja gespeichert).</summary>
+    private static void RevealFile(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                // explorer erwartet /select,"Pfad" – Anführungszeichen nur um den Pfad (Windows-Pfade enthalten keine ")
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = false });
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                var psi = new ProcessStartInfo("/usr/bin/open") { UseShellExecute = false };
+                psi.ArgumentList.Add("-R");
+                psi.ArgumentList.Add(path);
+                Process.Start(psi);
+            }
+        }
+        catch (Exception) { }
     }
 
     public ActionResult OpenReportFolder()
