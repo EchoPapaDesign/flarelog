@@ -300,6 +300,17 @@ public static class MapPage
   .lb-sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
   .lb-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
   #lbMap { position: relative; min-height: 0; background: #0b0d10; }
+  /* 3D-Ansicht des Flugwegs im Logbuch (liegt über der 2D-Karte) */
+  .map3dbtn { position: absolute; top: 10px; right: 10px; z-index: 1001; min-width: 46px; }
+  .map3dbtn.on { color: var(--accent); border-color: var(--accent); }
+  .lb3d { position: absolute; inset: 0; z-index: 1000; display: none; background: #0b0d10; }
+  .lb3d.show { display: block; }
+  #lb3dMap { position: absolute; inset: 0; }
+  .lb3dbar { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+    background: rgba(18,21,26,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; color: var(--muted); max-width: calc(100% - 20px); }
+  .lb3dbar .btn { padding: 4px 9px; font-size: 12px; }
+  .lb3dbar .btn.on { color: var(--accent); border-color: var(--accent); }
+  .lb3dmsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 30px; color: var(--muted); font-size: 13px; }
   .lb-side { border-left: 1px solid var(--line); padding: 16px 18px; overflow-y: auto; }
   .lb-side .sum { grid-template-columns: 1fr 1fr; }
   .lb-side .sum b { font-size: 14px; }
@@ -671,7 +682,19 @@ public static class MapPage
       <button class="btn" id="btnLbClose2">Schließen</button>
     </div>
     <div class="lb-body">
-      <div id="lbMap"></div>
+      <div id="lbMap">
+        <button class="btn map3dbtn" id="btn3d" title="Flugweg in 3D">3D</button>
+        <div class="lb3d" id="lb3d">
+          <div id="lb3dMap"></div>
+          <div class="lb3dmsg" id="lb3dMsg"></div>
+          <div class="lb3dbar" id="lb3dBar">
+            <button class="btn" id="btn3dTerrain">Gelände</button>
+            <span>Höhe</span>
+            <button class="btn" data-ex="1">×1</button><button class="btn" data-ex="3">×3</button><button class="btn" data-ex="10">×10</button>
+            <span id="lb3dHint">Rechte Maustaste: drehen und kippen</span>
+          </div>
+        </div>
+      </div>
       <div class="lb-side">
         <div class="sum" id="lbdSum"></div>
         <div id="lbdOps"></div>
@@ -700,6 +723,13 @@ const $ = id => document.getElementById(id);
 // Sprache: Texte stehen auf Deutsch im Code, EN übersetzt sie (Schlüssel = deutscher Text, Platzhalter {0}, {1}).
 let LANG = 'de';
 const EN = {
+"Gelände": "Terrain",
+"Rechte Maustaste: drehen und kippen": "Right mouse button: rotate and tilt",
+"Flugweg in 3D": "Flight path in 3D",
+"3D-Ansicht wird geladen …": "Loading 3D view …",
+"Die 3D-Ansicht braucht eine Internetverbindung (Karten- und 3D-Bibliothek).": "The 3D view needs an internet connection (map and 3D library).",
+"Für diesen Flug gibt es keinen Flugweg.": "There is no flight path for this flight.",
+"Die 3D-Ansicht konnte nicht gestartet werden (Grafik/WebGL nicht verfügbar).": "The 3D view could not be started (graphics/WebGL not available).",
 "Anflug": "Approach",
 "Bild teilen": "Share image",
 "Bild gespeichert.": "Image saved.",
@@ -1884,6 +1914,166 @@ async function shareFlight() {
     snack(res.ok ? t('Bild gespeichert.') : res.message, res.ok);
   }
 }
+// ---------- 3D-Ansicht im Logbuch ----------
+// Bibliotheken werden erst beim ersten Klick auf „3D“ geladen (MapLibre für Karte und Gelände, deck.gl für den Flugweg).
+const LIB3D = {
+  css: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css',
+  maplibre: 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js',
+  deck: 'https://unpkg.com/deck.gl@9.0.38/dist.min.js',
+};
+// Höhendaten: AWS Open Data „Terrain Tiles“ (frei, ohne Konto)
+const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const FT_TO_M = 0.3048;
+let lib3dPromise = null, map3d = null, deck3d = null, flight3d = null;
+const v3d = { terrain: false, ex: 3 };
+/**
+ * Überhöhung passend zum Flug: Maßstabsgetreu wirkt ein langer Flug fast flach (5.000 ft auf 120 NM sind ein Strich).
+ * Gewählt wird die kleinste Stufe, bei der die Höhe mindestens 4 % der Flugstrecke ausmacht.
+ */
+function autoExaggeration(f) {
+  const all = (f.track || []).flat();
+  if (all.length < 2) return 1;
+  const lats = all.map(pt => pt[0]), lons = all.map(pt => pt[1]);
+  const midLat = (Math.min(...lats) + Math.max(...lats)) / 2;
+  const spanM = Math.max((Math.max(...lats) - Math.min(...lats)) * 111195,
+    (Math.max(...lons) - Math.min(...lons)) * 111195 * Math.cos(midLat * Math.PI / 180), 1000);
+  const alts = all.map(pt => pt[2] || 0);
+  const heightM = Math.max(30, (Math.max(...alts) - Math.min(...alts)) * FT_TO_M);
+  for (const ex of [1, 3, 10]) if (heightM * ex >= 0.04 * spanM) return ex;
+  return 10;
+}
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = ok; sc.onerror = () => fail(new Error(src));
+    document.head.appendChild(sc);
+  });
+}
+function loadLib3d() {
+  if (!lib3dPromise) {
+    lib3dPromise = (async () => {
+      if (!document.querySelector('link[data-lib3d]')) {
+        const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = LIB3D.css; l.dataset.lib3d = '1';
+        document.head.appendChild(l);
+      }
+      if (!window.maplibregl) await loadScript(LIB3D.maplibre);
+      if (!window.deck) await loadScript(LIB3D.deck);
+    })().catch(err => { lib3dPromise = null; throw err; });
+  }
+  return lib3dPromise;
+}
+/** Flugweg-Ebenen: Linie in Flughöhe, ohne Gelände ein „Vorhang“ bis zum Boden, Start und Ziel beschriftet. */
+function layers3d() {
+  const f = flight3d, e = f.entry, ex = v3d.ex, terrain = v3d.terrain;
+  const segs = (f.track || []).filter(sg => sg.length);
+  const all = segs.flat();
+  if (!all.length) return [];
+  // Ohne Gelände liegt die Karte auf Höhe des tiefsten Punkts (≈ Platzhöhe), mit Gelände gilt die echte Höhe über NN.
+  const base = terrain ? 0 : Math.min(...all.map(pt => pt[2] || 0)) * FT_TO_M;
+  const z = pt => Math.max(0, (pt[2] || 0) * FT_TO_M - base) * ex;
+  const paths = segs.filter(sg => sg.length > 1).map(sg => ({ path: sg.map(pt => [pt[1], pt[0], z(pt)]) }));
+  const curtain = [];
+  if (!terrain) {
+    const step = Math.max(1, Math.round(all.length / 500));
+    all.forEach((pt, i) => { if (i % step === 0) curtain.push({ from: [pt[1], pt[0], z(pt)], to: [pt[1], pt[0], 0] }); });
+  }
+  const first = all[0], last = all[all.length - 1];
+  const ends = [{ pos: [first[1], first[0], z(first)], name: e.origin }, { pos: [last[1], last[0], z(last)], name: e.destination !== e.origin ? e.destination : null }];
+  return [
+    new deck.LineLayer({ id: 'curtain', data: curtain, getSourcePosition: d => d.from, getTargetPosition: d => d.to,
+      getColor: [63, 214, 138, 55], getWidth: 1, widthUnits: 'pixels' }),
+    new deck.PathLayer({ id: 'path', data: paths, getPath: d => d.path, getColor: [63, 214, 138], getWidth: 3,
+      widthUnits: 'pixels', billboard: true, jointRounded: true, capRounded: true }),
+    new deck.ScatterplotLayer({ id: 'ends', data: ends, getPosition: d => d.pos, getRadius: 6, radiusUnits: 'pixels',
+      getFillColor: [255, 255, 255], stroked: true, getLineColor: [12, 14, 17], getLineWidth: 1.5, lineWidthUnits: 'pixels', billboard: true }),
+    new deck.TextLayer({ id: 'labels', data: ends.filter(d => d.name), getPosition: d => d.pos, getText: d => d.name,
+      getColor: [231, 233, 236], getSize: 13, getPixelOffset: [0, -18], fontFamily: 'Segoe UI, -apple-system, Helvetica, sans-serif',
+      fontWeight: 600, billboard: true, background: true, getBackgroundColor: [18, 21, 26, 220], backgroundPadding: [5, 3] }),
+  ];
+}
+function applyTerrain3d() {
+  if (!map3d) return;
+  if (v3d.terrain) {
+    // Getrennte Quellen für Relief und Schattierung (so empfiehlt es MapLibre)
+    if (!map3d.getSource('dem')) map3d.addSource('dem', { type: 'raster-dem', tiles: [DEM_TILES], tileSize: 256, encoding: 'terrarium', maxzoom: 15,
+      attribution: 'Terrain: Mapzen, AWS Open Data' });
+    if (!map3d.getSource('demHill')) map3d.addSource('demHill', { type: 'raster-dem', tiles: [DEM_TILES], tileSize: 256, encoding: 'terrarium', maxzoom: 15 });
+    if (!map3d.getLayer('hill')) map3d.addLayer({ id: 'hill', type: 'hillshade', source: 'demHill',
+      paint: { 'hillshade-shadow-color': '#000000', 'hillshade-highlight-color': '#4a525e', 'hillshade-accent-color': '#000000', 'hillshade-exaggeration': 0.45 } });
+    map3d.setTerrain({ source: 'dem', exaggeration: v3d.ex });
+  } else {
+    map3d.setTerrain(null);
+    if (map3d.getLayer('hill')) map3d.removeLayer('hill');
+  }
+  if (deck3d) deck3d.setProps({ layers: layers3d() });
+  $('btn3dTerrain').classList.toggle('on', v3d.terrain);
+  document.querySelectorAll('#lb3dBar [data-ex]').forEach(b => b.classList.toggle('on', +b.dataset.ex === v3d.ex));
+}
+function close3d() {
+  $('lb3d').classList.remove('show'); $('btn3d').classList.remove('on'); $('btn3d').textContent = '3D';
+  if (map3d) { try { map3d.remove(); } catch (_) {} }
+  map3d = null; deck3d = null;
+}
+async function open3d() {
+  const f = lbShareData;
+  if (!f) return;
+  if (flight3d !== f) v3d.ex = autoExaggeration(f);
+  flight3d = f;
+  const msg = $('lb3dMsg');
+  $('lb3d').classList.add('show'); $('btn3d').classList.add('on'); $('btn3d').textContent = '2D';
+  msg.style.display = 'flex'; msg.textContent = t('3D-Ansicht wird geladen …');
+  try { await loadLib3d(); }
+  catch (_) { msg.textContent = t('Die 3D-Ansicht braucht eine Internetverbindung (Karten- und 3D-Bibliothek).'); return; }
+  if (flight3d !== f || !$('lb3d').classList.contains('show')) return;   // inzwischen geschlossen oder anderer Flug
+  const all = (f.track || []).flat();
+  if (all.length < 2) { msg.textContent = t('Für diesen Flug gibt es keinen Flugweg.'); return; }
+  if (map3d) { try { map3d.remove(); } catch (_) {} map3d = null; }
+  // Blickrichtung: quer zur Hauptrichtung des Flugs – so sieht man das Höhenprofil von der Seite
+  const p0 = all[0];
+  let far = p0, farD = -1;
+  all.forEach(pt => { const d = (pt[0] - p0[0]) ** 2 + ((pt[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180)) ** 2; if (d > farD) { farD = d; far = pt; } });
+  const brg = Math.atan2((far[1] - p0[1]) * Math.cos(p0[0] * Math.PI / 180), far[0] - p0[0]) * 180 / Math.PI;
+  const lats = all.map(pt => pt[0]), lons = all.map(pt => pt[1]);
+  const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+  try {
+    map3d = new maplibregl.Map({
+      container: 'lb3dMap',
+      style: {
+        version: 8,
+        sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
+          attribution: '&copy; OpenStreetMap-Mitwirkende' } },
+        // Dunkle Karte wie in 2D: Helligkeit umgekehrt, Farbton zurückgedreht, entsättigt
+        layers: [
+          { id: 'bg', type: 'background', paint: { 'background-color': '#0b0d10' } },
+          { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-brightness-min': 0.82, 'raster-brightness-max': 0,
+            'raster-hue-rotate': 180, 'raster-saturation': -0.65, 'raster-contrast': -0.08 } },
+        ],
+      },
+      bounds, fitBoundsOptions: { padding: 70 },
+      maxPitch: 80, attributionControl: { compact: true },
+    });
+  } catch (_) {
+    msg.textContent = t('Die 3D-Ansicht konnte nicht gestartet werden (Grafik/WebGL nicht verfügbar).');
+    map3d = null; return;
+  }
+  map3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
+  deck3d = new deck.MapboxOverlay({ interleaved: true, layers: layers3d() });
+  map3d.addControl(deck3d);
+  map3d.on('load', () => {
+    msg.style.display = 'none';
+    applyTerrain3d();
+    const cam = map3d.cameraForBounds(bounds, { padding: 80, bearing: brg - 90 });
+    map3d.jumpTo({ center: cam ? cam.center : map3d.getCenter(), zoom: cam ? cam.zoom + 0.5 : map3d.getZoom(), bearing: brg - 90, pitch: 62 });
+  });
+}
+$('btn3d').onclick = () => { if ($('lb3d').classList.contains('show')) close3d(); else open3d(); };
+$('btn3dTerrain').onclick = () => { v3d.terrain = !v3d.terrain; applyTerrain3d(); };
+document.querySelectorAll('#lb3dBar [data-ex]').forEach(b => b.onclick = () => { v3d.ex = +b.dataset.ex; applyTerrain3d(); });
+// Die 2D-Karte darunter soll Maus und Mausrad der 3D-Ansicht nicht mitbekommen
+['mousedown', 'mouseup', 'click', 'dblclick', 'wheel', 'touchstart', 'pointerdown', 'contextmenu'].forEach(ev =>
+  $('lb3d').addEventListener(ev, e2 => e2.stopPropagation()));
+$('btn3d').addEventListener('mousedown', e2 => e2.stopPropagation());
+$('btn3d').addEventListener('dblclick', e2 => e2.stopPropagation());
 // ---------- Logbuch ----------
 let lbEntries = [], lbMap = null, lbLayer = null;
 async function api(path, body) {
@@ -2096,6 +2286,7 @@ async function openFlight(id) {
   const f = res.data, e = f.entry;
   lbCurrent = e.id;
   lbShareData = f;
+  close3d();
   $('lbList').style.display = 'none';
   $('lbDetail').style.display = 'flex';
   $('lbdTitle').textContent = lbRoute(e) + (e.flight ? ` · ${e.flight}` : '');
@@ -2169,11 +2360,11 @@ async function openFlight(id) {
   } else if (pts.length === 1) { lbMap.setView(pts[0], 12); }
   setTimeout(() => lbMap.invalidateSize(), 50);
 }
-function closeLogbook() { $('logbookOverlay').classList.remove('show'); }
+function closeLogbook() { close3d(); $('logbookOverlay').classList.remove('show'); }
 $('navLogbook').onclick = openLogbook;
 $('btnLbClose').onclick = closeLogbook;
 $('btnLbClose2').onclick = closeLogbook;
-$('btnLbBack').onclick = () => { $('lbDetail').style.display = 'none'; $('lbList').style.display = 'block'; };
+$('btnLbBack').onclick = () => { close3d(); $('lbDetail').style.display = 'none'; $('lbList').style.display = 'block'; };
 // input und keyup: manche Web-Ansichten (macOS) melden Eingaben verzögert oder nur eins von beiden.
 ['input', 'keyup', 'change', 'search'].forEach(ev => $('lbFilter').addEventListener(ev, renderLogbook));
 $('btnLbShare').onclick = () => shareFlight();
