@@ -1700,10 +1700,11 @@ function fillCueModes(st) {
 }
 // ---------- Gleitpfad im Anflug (Seitenansicht) ----------
 /**
- * Seitenansicht: Bahn rechts, 3°-Pfad gestrichelt mit Toleranzband, das eigene Flugzeug als rotes Dreieck –
- * geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet, sonst wäre der Pfad fast flach.
+ * Seitenansicht: Bahn rechts, 3°-Soll-Pfad grau gestrichelt mit Toleranzband, die bisher geflogene Spur grün,
+ * das eigene Flugzeug als rotes Dreieck – geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet,
+ * sonst wäre der Pfad fast flach.
  */
-function glideSvg(g) {
+function glideSvg(g, hist) {
   const W = 340, H = 130, gy = 108, thrX = 292, leftX = 14, rwyEnd = 334;
   const maxNm = 5.5, ftPerNm = 6076.12;
   const tan = Math.tan(g.pathDeg * Math.PI / 180);
@@ -1718,7 +1719,7 @@ function glideSvg(g) {
   p.push(`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img">`);
   // Toleranzband (± 0,7°) und Pfad
   p.push(`<polygon points="${f(X(0))},${f(Y(50))} ${f(X(maxNm))},${f(Y(pathAt(maxNm, g.pathDeg + 0.7)))} ${f(X(maxNm))},${f(Y(pathAt(maxNm, g.pathDeg - 0.7)))}" fill="rgba(63,214,138,.10)"/>`);
-  p.push(`<line x1="${f(X(0))}" y1="${f(Y(50))}" x2="${f(X(maxNm))}" y2="${f(Y(pathAt(maxNm, g.pathDeg)))}" stroke="#3fd68a" stroke-width="1.5" stroke-dasharray="7 5"/>`);
+  p.push(`<line x1="${f(X(0))}" y1="${f(Y(50))}" x2="${f(X(maxNm))}" y2="${f(Y(pathAt(maxNm, g.pathDeg)))}" stroke="#9aa4b2" stroke-width="1.3" stroke-dasharray="7 5"/>`);
   // Boden, Bahn, Schwelle
   p.push(`<line x1="4" y1="${gy}" x2="${W - 2}" y2="${gy}" stroke="#3a404a"/>`);
   p.push(`<rect x="${thrX}" y="${gy - 3}" width="${rwyEnd - thrX}" height="5" rx="1" fill="#e7e9ec"/>`);
@@ -1729,6 +1730,10 @@ function glideSvg(g) {
     if (nm % 2 === 1 || nm === 4) p.push(`<text x="${f(X(nm))}" y="${gy + 16}" font-size="10" fill="#8b93a0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif">${nm}</text>`);
   }
   p.push(`<text x="${thrX}" y="${gy + 16}" font-size="10" fill="#8b93a0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif">THR</text>`);
+  // Bisher geflogene Spur (grün), bis zum Flugzeug
+  if (hist && hist.length > 1) {
+    p.push(`<polyline points="${hist.map(h => f(X(h[0])) + ',' + f(Y(h[1]))).join(' ')}" fill="none" stroke="#3fd68a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+  }
   // Flugzeug: rotes Dreieck, geneigt wie der Sinkwinkel (in der überhöhten Darstellung)
   const ax = X(g.distanceNm), ay = Y(g.heightFt);
   const slope = Math.tan(g.flightPathDeg * Math.PI / 180) * ftPerNm * ky / kx;
@@ -1739,18 +1744,26 @@ function glideSvg(g) {
   p.push('</svg>');
   return p.join('');
 }
-let glideRunwayKey = '';
+let glideRunwayKey = '', glideHist = [];
 function updateGlide(g) {
   const box = $('glide');
-  if (!g) { box.classList.remove('show'); glideRunwayKey = ''; return; }
+  if (!g) { box.classList.remove('show'); glideRunwayKey = ''; glideHist = []; return; }
   box.classList.add('show');
   const key = g.airport + ' ' + g.runway;
-  if (key !== glideRunwayKey) { glideRunwayKey = key; $('glideTitle').textContent = `${t('Gleitpfad')} · ${g.airport} ${g.runway}`; }
+  if (key !== glideRunwayKey) {
+    glideRunwayKey = key; glideHist = [];
+    $('glideTitle').textContent = `${t('Gleitpfad')} · ${g.airport} ${g.runway}`;
+  }
+  // Spur: ein Punkt pro neuer Position; wieder weiter weg (Durchstarten, neuer Anflug) beginnt sie neu
+  const last = glideHist[glideHist.length - 1];
+  if (last && g.distanceNm > last[0] + 0.3) glideHist = [];
+  if (!last || last[0] !== g.distanceNm || last[1] !== g.heightFt) glideHist.push([g.distanceNm, g.heightFt]);
+  if (glideHist.length > 900) glideHist.splice(0, glideHist.length - 900);
   const dev = $('glideDev');
   dev.className = 'gd l' + g.level;
   dev.textContent = g.level === 0 ? t('auf dem Pfad')
     : g.deviationFt > 0 ? t('{0} ft zu hoch', de(Math.abs(g.deviationFt))) : t('{0} ft zu tief', de(Math.abs(g.deviationFt)));
-  $('glidePic').innerHTML = glideSvg(g);
+  $('glidePic').innerHTML = glideSvg(g, glideHist);
   $('glideTarget').innerHTML = `${escHtml(t('Soll'))} <b>${de(g.targetFt)} ft</b>`;
   $('glideIs').innerHTML = `${escHtml(t('Ist'))} <b>${de(g.heightFt)} ft</b>`;
   $('glideVs').innerHTML = `${escHtml(t('Sinkrate für Pfad'))} <b>${de(g.requiredVsFpm)} fpm</b>`;
