@@ -90,6 +90,17 @@ public static class MapPage
   .follow { position: absolute; right: 12px; bottom: 26px; z-index: 500; background: var(--panel2); border: 1px solid var(--line);
     border-radius: 6px; padding: 6px 10px; color: var(--muted); font-size: 12px; cursor: pointer; user-select: none; }
   .follow.on { color: var(--accent); border-color: var(--accent); }
+  /* Gleitpfad im Anflug: Seitenansicht oben rechts auf der Karte */
+  .glide { position: absolute; right: 12px; top: 12px; z-index: 550; width: 360px; display: none;
+    background: rgba(18,21,26,.94); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px 8px; }
+  .glide.show { display: block; }
+  .glide .gh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .glide .gt { font-size: 11px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+  .glide .gd { font-size: 13px; font-weight: 600; }
+  .glide .gd.l0 { color: var(--accent); } .glide .gd.l1 { color: var(--warn); } .glide .gd.l2 { color: var(--bad); }
+  .glide svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+  .glide .gv { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .glide .gv b { color: var(--text); font-weight: 500; }
   /* Ansagen-Panel (wie ein PA-Panel im Cockpit): Knopf unten links auf der Karte, darüber die Liste */
   .pabtn { right: auto; left: 12px; display: none; }
   .pabtn.open { color: var(--text); border-color: var(--muted); }
@@ -373,6 +384,11 @@ public static class MapPage
       </div>
       <div id="follow" class="follow on">Flugzeug folgen</div>
       <div id="paBtn" class="follow pabtn" title="Kabinenansagen">Ansagen</div>
+      <div id="glide" class="glide">
+        <div class="gh"><span class="gt" id="glideTitle"></span><span class="gd" id="glideDev"></span></div>
+        <div id="glidePic"></div>
+        <div class="gv num"><span id="glideTarget"></span><span id="glideIs"></span><span id="glideVs"></span></div>
+      </div>
       <div id="paMenu" class="pamenu"></div>
       <div id="setupCard" class="setupcard">
         <h3>Flarelog einrichten <button class="btn" id="btnSetupHide">Ausblenden</button></h3>
@@ -683,6 +699,13 @@ const $ = id => document.getElementById(id);
 // Sprache: Texte stehen auf Deutsch im Code, EN übersetzt sie (Schlüssel = deutscher Text, Platzhalter {0}, {1}).
 let LANG = 'de';
 const EN = {
+"Gleitpfad": "Glide path",
+"auf dem Pfad": "on the path",
+"{0} ft zu hoch": "{0} ft high",
+"{0} ft zu tief": "{0} ft low",
+"Soll": "Target",
+"Ist": "Actual",
+"Sinkrate für Pfad": "Sink rate for path",
 "Begrüßung": "Welcome on board",
 "Sicherheitseinweisung": "Safety briefing",
 "Steigflug-Ansage": "Climb announcement",
@@ -1424,6 +1447,7 @@ async function tickInner() {
     s = await r.json();
     lastState = s;
     updatePa(s.settings);
+    updateGlide(s.glide);
     if (s.settings && s.settings.lang) applyLang(s.settings.lang);
     if (!newsChecked && s.settings) { newsChecked = true; if (s.settings.showNews) openNews(); }
   } catch (e) {
@@ -1673,6 +1697,63 @@ function fillCueModes(st) {
     sel.onchange = () => post('/api/settings', { cabinModes: { [c.cue]: sel.value } });
     g.append(n, sel);
   });
+}
+// ---------- Gleitpfad im Anflug (Seitenansicht) ----------
+/**
+ * Seitenansicht: Bahn rechts, 3°-Pfad gestrichelt mit Toleranzband, das eigene Flugzeug als rotes Dreieck –
+ * geneigt wie der aktuelle Sinkwinkel. Höhen sind überhöht gezeichnet, sonst wäre der Pfad fast flach.
+ */
+function glideSvg(g) {
+  const W = 340, H = 130, gy = 108, thrX = 292, leftX = 14, rwyEnd = 334;
+  const maxNm = 5.5, ftPerNm = 6076.12;
+  const tan = Math.tan(g.pathDeg * Math.PI / 180);
+  const pathTop = 50 + maxNm * ftPerNm * tan;
+  const maxH = Math.max(pathTop * 1.15, g.heightFt + 250);
+  const kx = (thrX - leftX) / maxNm, ky = (gy - 8) / maxH;
+  const X = nm => thrX - Math.max(-0.4, Math.min(maxNm, nm)) * kx;
+  const Y = ft => gy - Math.max(-60, Math.min(maxH, ft)) * ky;
+  const pathAt = (nm, deg) => 50 + Math.max(0, nm) * ftPerNm * Math.tan(deg * Math.PI / 180);
+  const f = v => Number(v).toFixed(1);
+  const p = [];
+  p.push(`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img">`);
+  // Toleranzband (± 0,7°) und Pfad
+  p.push(`<polygon points="${f(X(0))},${f(Y(50))} ${f(X(maxNm))},${f(Y(pathAt(maxNm, g.pathDeg + 0.7)))} ${f(X(maxNm))},${f(Y(pathAt(maxNm, g.pathDeg - 0.7)))}" fill="rgba(63,214,138,.10)"/>`);
+  p.push(`<line x1="${f(X(0))}" y1="${f(Y(50))}" x2="${f(X(maxNm))}" y2="${f(Y(pathAt(maxNm, g.pathDeg)))}" stroke="#3fd68a" stroke-width="1.5" stroke-dasharray="7 5"/>`);
+  // Boden, Bahn, Schwelle
+  p.push(`<line x1="4" y1="${gy}" x2="${W - 2}" y2="${gy}" stroke="#3a404a"/>`);
+  p.push(`<rect x="${thrX}" y="${gy - 3}" width="${rwyEnd - thrX}" height="5" rx="1" fill="#e7e9ec"/>`);
+  p.push(`<line x1="${thrX}" y1="${gy - 9}" x2="${thrX}" y2="${gy + 6}" stroke="#e7e9ec" stroke-width="2"/>`);
+  // NM-Marken
+  for (let nm = 1; nm <= 5; nm++) {
+    p.push(`<line x1="${f(X(nm))}" y1="${gy}" x2="${f(X(nm))}" y2="${gy + 4}" stroke="#5d6573"/>`);
+    if (nm % 2 === 1 || nm === 4) p.push(`<text x="${f(X(nm))}" y="${gy + 16}" font-size="10" fill="#8b93a0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif">${nm}</text>`);
+  }
+  p.push(`<text x="${thrX}" y="${gy + 16}" font-size="10" fill="#8b93a0" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif">THR</text>`);
+  // Flugzeug: rotes Dreieck, geneigt wie der Sinkwinkel (in der überhöhten Darstellung)
+  const ax = X(g.distanceNm), ay = Y(g.heightFt);
+  const slope = Math.tan(g.flightPathDeg * Math.PI / 180) * ftPerNm * ky / kx;
+  const rot = Math.max(-60, Math.min(60, Math.atan(slope) * 180 / Math.PI));
+  // Lot vom Flugzeug auf den Pfad
+  p.push(`<line x1="${f(ax)}" y1="${f(ay)}" x2="${f(ax)}" y2="${f(Y(g.targetFt))}" stroke="#f2b43c" stroke-width="1.2" stroke-dasharray="2 2"/>`);
+  p.push(`<g transform="translate(${f(ax)},${f(ay)}) rotate(${f(rot)})"><polygon points="13,0 -9,-8 -4,0 -9,8" fill="#e5484d" stroke="#0c0e11" stroke-width="1.2"/></g>`);
+  p.push('</svg>');
+  return p.join('');
+}
+let glideRunwayKey = '';
+function updateGlide(g) {
+  const box = $('glide');
+  if (!g) { box.classList.remove('show'); glideRunwayKey = ''; return; }
+  box.classList.add('show');
+  const key = g.airport + ' ' + g.runway;
+  if (key !== glideRunwayKey) { glideRunwayKey = key; $('glideTitle').textContent = `${t('Gleitpfad')} · ${g.airport} ${g.runway}`; }
+  const dev = $('glideDev');
+  dev.className = 'gd l' + g.level;
+  dev.textContent = g.level === 0 ? t('auf dem Pfad')
+    : g.deviationFt > 0 ? t('{0} ft zu hoch', de(Math.abs(g.deviationFt))) : t('{0} ft zu tief', de(Math.abs(g.deviationFt)));
+  $('glidePic').innerHTML = glideSvg(g);
+  $('glideTarget').innerHTML = `${escHtml(t('Soll'))} <b>${de(g.targetFt)} ft</b>`;
+  $('glideIs').innerHTML = `${escHtml(t('Ist'))} <b>${de(g.heightFt)} ft</b>`;
+  $('glideVs').innerHTML = `${escHtml(t('Sinkrate für Pfad'))} <b>${de(g.requiredVsFpm)} fpm</b>`;
 }
 // ---------- Logbuch ----------
 let lbEntries = [], lbMap = null, lbLayer = null;

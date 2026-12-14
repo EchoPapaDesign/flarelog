@@ -695,6 +695,59 @@ t.Test("Höhenmesser verstellt (Aerofly sendet die angezeigte Höhe): Sprung wir
     t.Near(1630, last!.AltitudeFt, 1);
 });
 
+t.Test("Gleitpfad: Bahn im Anflug erkennen, Abweichung, Farbe und Sinkrate", () =>
+{
+    // Bahn 36 (Süd → Nord) bei 600 ft, wie im Landetest
+    var csv = "\"id\",\"airport_ref\",\"airport_ident\",\"length_ft\",\"width_ft\",\"surface\",\"lighted\",\"closed\",\"le_ident\",\"le_latitude_deg\",\"le_longitude_deg\",\"le_elevation_ft\",\"le_heading_degT\",\"le_displaced_threshold_ft\",\"he_ident\",\"he_latitude_deg\",\"he_longitude_deg\",\"he_elevation_ft\",\"he_heading_degT\",\"he_displaced_threshold_ft\"\n" +
+              "1,1,\"XGPA\",13500,150,\"CON\",1,0,\"36\",32.860,-97.0,600,0,,\"18\",32.897,-97.0,600,180,\n";
+    var runways = RunwayDatabase.ParseCsv(new StringReader(csv));
+    var airports = new AirportDatabase(new[] { new Airport("XGPA", "Testplatz", "large_airport", 32.88, -97.0, 607, null, "XGPA") });
+    var now = new DateTimeOffset(2026, 12, 14, 9, 0, 0, TimeSpan.Zero);
+    double tan3 = Math.Tan(3 * Math.PI / 180);
+    // Punkt x NM vor der Schwelle (südlich), seitlich versetzt um latOffNm nach Osten
+    FlightSample At(double nm, double heightFt, double track = 0, double gs = 120, double vs = -640, double eastNm = 0) =>
+        new(now, 32.860 - nm / 60.0, -97.0 + eastNm / 60.0 / Math.Cos(32.86 * Math.PI / 180), 600 + heightFt, gs, track, track, -3, 0, vs);
+    double OnPath(double nm) => 50 + nm * 6076.12 * tan3;
+
+    var m = new GlidePathMonitor();
+    var g = m.Update(At(3, OnPath(3)), true, airports, runways);
+    t.True(g is not null, "auf 3 NM angezeigt");
+    t.Equal("36", g!.Runway);
+    t.Equal("XGPA", g.Airport);
+    t.Near(3, g.DistanceNm, 0.03);
+    t.Near(0, g.DeviationFt, 3);
+    t.Equal(0, g.Level);
+    t.Near(640, g.RequiredVsFpm, 10);                       // 120 kt × 3° ≈ 637 fpm
+    t.Near(3.0, g.FlightPathDeg, 0.1);                      // 640 fpm bei 120 kt ≈ 3°
+
+    t.Equal(1, m.Update(At(3, OnPath(3) + 200), true, airports, runways)!.Level);   // ≈ 0,6° zu hoch: gelb
+    t.Equal(2, m.Update(At(3, OnPath(3) + 400), true, airports, runways)!.Level);   // ≈ 1,2° zu hoch: rot
+    var low = m.Update(At(3, OnPath(3) - 400), true, airports, runways)!;
+    t.Equal(2, low.Level);
+    t.Near(-400, low.DeviationFt, 3);
+
+    // Erst ab 5 NM – eine einmal gewählte Bahn bleibt bis 5,5 NM (kein Flackern an der Grenze)
+    var fresh = new GlidePathMonitor();
+    t.True(fresh.Update(At(5.3, OnPath(5.3)), true, airports, runways) is null, "5,3 NM: noch nicht");
+    t.True(fresh.Update(At(4.9, OnPath(4.9)), true, airports, runways) is not null, "4,9 NM: angezeigt");
+    t.True(fresh.Update(At(5.3, OnPath(5.3)), true, airports, runways) is not null, "5,3 NM: bleibt");
+    t.True(fresh.Update(At(5.8, OnPath(5.8)), true, airports, runways) is null, "5,8 NM: weg");
+
+    // Nicht angezeigt: Gegenrichtung, weit neben der Mittellinie, am Boden, im Reiseflug hoch darüber
+    t.True(new GlidePathMonitor().Update(At(3, OnPath(3), track: 180), true, airports, runways) is null, "Gegenkurs");
+    t.True(new GlidePathMonitor().Update(At(3, OnPath(3), eastNm: 1.2), true, airports, runways) is null, "1,2 NM seitlich (≈ 22°)");
+    t.True(new GlidePathMonitor().Update(At(3, OnPath(3), eastNm: 0.3), true, airports, runways) is not null, "0,3 NM seitlich (≈ 6°)");
+    t.True(new GlidePathMonitor().Update(At(3, OnPath(3)), false, airports, runways) is null, "am Boden");
+    t.True(new GlidePathMonitor().Update(At(3, 6000), true, airports, runways) is null, "6.000 ft darüber");
+    t.True(new GlidePathMonitor().Update(At(3, OnPath(3)), true, null, runways) is null, "ohne Flughafendaten");
+
+    // Kurz nach der Schwelle noch sichtbar, danach weg
+    var near = new GlidePathMonitor();
+    t.True(near.Update(At(0.5, OnPath(0.5)), true, airports, runways) is not null, "0,5 NM");
+    t.True(near.Update(At(-0.1, 30), true, airports, runways) is not null, "kurz hinter der Schwelle");
+    t.True(near.Update(At(-0.5, 10), true, airports, runways) is null, "weit hinter der Schwelle");
+});
+
 t.Test("Kabinenansagen: Standard auf Knopfdruck, pro Ansage einstellbar, übersteht Speichern", () =>
 {
     var st = new AeroflyAcars.Runtime.AcarsSettings();
