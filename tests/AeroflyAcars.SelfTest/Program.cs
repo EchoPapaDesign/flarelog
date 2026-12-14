@@ -695,6 +695,37 @@ t.Test("Höhenmesser verstellt (Aerofly sendet die angezeigte Höhe): Sprung wir
     t.Near(1630, last!.AltitudeFt, 1);
 });
 
+t.Test("Kabinenansagen: Länge einer WAV-Datei (für „Ansage stoppen“ unter Windows)", () =>
+{
+    var path = Path.Combine(Path.GetTempPath(), "flarelog-wav-" + Guid.NewGuid().ToString("N") + ".wav");
+    try
+    {
+        // 1,5 s, 8 kHz, 16 bit mono (16.000 Bytes/s), mit einem LIST-Chunk ungerader Länge davor
+        using (var f = File.Create(path))
+        using (var w = new BinaryWriter(f))
+        {
+            void Id(string id) => w.Write(System.Text.Encoding.ASCII.GetBytes(id));
+            Id("RIFF"); w.Write(0u); Id("WAVE");
+            Id("fmt "); w.Write(16u); w.Write((ushort)1); w.Write((ushort)1); w.Write(8000u); w.Write(16000u); w.Write((ushort)2); w.Write((ushort)16);
+            Id("LIST"); w.Write(5u); w.Write(new byte[] { 1, 2, 3, 4, 5, 0 });
+            Id("data"); w.Write(24000u); w.Write(new byte[24000]);
+        }
+        t.Near(1.5, AeroflyAcars.Runtime.CabinAnnouncer.WavSeconds(path) ?? -1, 0.001);
+        File.WriteAllText(path, "keine WAV-Datei");
+        t.True(AeroflyAcars.Runtime.CabinAnnouncer.WavSeconds(path) is null, "kein WAV-Kopf");
+        foreach (var cue in CabinCues.All)
+        {
+            var builtIn = AeroflyAcars.Runtime.CabinAnnouncer.Resolve(cue);
+            if (builtIn is null) continue;
+            t.Range(AeroflyAcars.Runtime.CabinAnnouncer.WavSeconds(builtIn) ?? -1, 1, 300, cue);
+        }
+    }
+    finally
+    {
+        try { File.Delete(path); } catch (IOException) { }
+    }
+});
+
 t.Test("Gleitpfad: Bahn im Anflug erkennen, Abweichung, Farbe und Sinkrate", () =>
 {
     // Bahn 36 (Süd → Nord) bei 600 ft, wie im Landetest
