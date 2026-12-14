@@ -305,7 +305,8 @@ public static class MapPage
   .map3dbtn.on { color: var(--accent); border-color: var(--accent); }
   .lb3d { position: absolute; inset: 0; z-index: 1100; display: none; background: #0b0d10; }
   .lb3d.show { display: block; }
-  #lb3dMap { position: absolute; inset: 0; }
+  /* Über dem Horizont: dezenter Nachthimmel statt Schwarz */
+  #lb3dMap { position: absolute; inset: 0; background: linear-gradient(180deg, #0e1622 0%, #1b2a3c 38%, #2a3b50 52%, #0b0d10 70%); }
   .lb3dbar { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
     background: rgba(18,21,26,.92); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; color: var(--muted); max-width: calc(100% - 20px); }
   .lb3dbar .btn { padding: 4px 9px; font-size: 12px; }
@@ -2048,6 +2049,9 @@ async function open3d() {
       container: 'lb3dMap',
       style: {
         version: 8,
+        // Himmel und Horizont (MapLibre zeichnet sie bei schräger Ansicht über dem Horizont)
+        sky: { 'sky-color': '#13202f', 'horizon-color': '#2c3e54', 'fog-color': '#1a2533',
+          'sky-horizon-blend': 0.7, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.85, 'atmosphere-blend': 0 },
         sources: {
           osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
             attribution: '&copy; OpenStreetMap-Mitwirkende' },
