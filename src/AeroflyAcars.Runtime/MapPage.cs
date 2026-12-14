@@ -301,9 +301,9 @@ public static class MapPage
   .lb-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
   #lbMap { position: relative; min-height: 0; background: #0b0d10; }
   /* 3D-Ansicht des Flugwegs im Logbuch (liegt über der 2D-Karte) */
-  .map3dbtn { position: absolute; top: 10px; right: 10px; z-index: 1001; min-width: 46px; }
+  .map3dbtn { position: absolute; top: 10px; right: 10px; z-index: 1101; min-width: 46px; }
   .map3dbtn.on { color: var(--accent); border-color: var(--accent); }
-  .lb3d { position: absolute; inset: 0; z-index: 1000; display: none; background: #0b0d10; }
+  .lb3d { position: absolute; inset: 0; z-index: 1100; display: none; background: #0b0d10; }
   .lb3d.show { display: block; }
   #lb3dMap { position: absolute; inset: 0; }
   .lb3dbar { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
@@ -688,6 +688,7 @@ public static class MapPage
           <div id="lb3dMap"></div>
           <div class="lb3dmsg" id="lb3dMsg"></div>
           <div class="lb3dbar" id="lb3dBar">
+            <button class="btn" id="btn3dSat">Satellit</button>
             <button class="btn" id="btn3dTerrain">Gelände</button>
             <span>Höhe</span>
             <button class="btn" data-ex="1">×1</button><button class="btn" data-ex="3">×3</button><button class="btn" data-ex="10">×10</button>
@@ -723,6 +724,7 @@ const $ = id => document.getElementById(id);
 // Sprache: Texte stehen auf Deutsch im Code, EN übersetzt sie (Schlüssel = deutscher Text, Platzhalter {0}, {1}).
 let LANG = 'de';
 const EN = {
+"Satellit": "Satellite",
 "Gelände": "Terrain",
 "Rechte Maustaste: drehen und kippen": "Right mouse button: rotate and tilt",
 "Flugweg in 3D": "Flight path in 3D",
@@ -1923,9 +1925,12 @@ const LIB3D = {
 };
 // Höhendaten: AWS Open Data „Terrain Tiles“ (frei, ohne Konto)
 const DEM_TILES = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+// Satellitenbild: EOxCloudless (Sentinel-2) – frei für nicht-kommerzielle Nutzung mit Quellenangabe, ca. 10 m Auflösung
+const SAT_TILES = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2024_3857/default/g/{z}/{y}/{x}.jpg';
+const SAT_ATTRIBUTION = '<a href="https://cloudless.eox.at" target="_blank">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2024)';
 const FT_TO_M = 0.3048;
 let lib3dPromise = null, map3d = null, deck3d = null, flight3d = null;
-const v3d = { terrain: false, ex: 3 };
+const v3d = { terrain: false, ex: 3, sat: true };
 /**
  * Überhöhung passend zum Flug: Maßstabsgetreu wirkt ein langer Flug fast flach (5.000 ft auf 120 NM sind ein Strich).
  * Gewählt wird die kleinste Stufe, bei der die Höhe mindestens 4 % der Flugstrecke ausmacht.
@@ -2005,7 +2010,10 @@ function applyTerrain3d() {
     map3d.setTerrain(null);
     if (map3d.getLayer('hill')) map3d.removeLayer('hill');
   }
+  if (map3d.getLayer('osm')) map3d.setLayoutProperty('osm', 'visibility', v3d.sat ? 'none' : 'visible');
+  if (map3d.getLayer('sat')) map3d.setLayoutProperty('sat', 'visibility', v3d.sat ? 'visible' : 'none');
   if (deck3d) deck3d.setProps({ layers: layers3d() });
+  $('btn3dSat').classList.toggle('on', v3d.sat);
   $('btn3dTerrain').classList.toggle('on', v3d.terrain);
   document.querySelectorAll('#lb3dBar [data-ex]').forEach(b => b.classList.toggle('on', +b.dataset.ex === v3d.ex));
 }
@@ -2040,23 +2048,31 @@ async function open3d() {
       container: 'lb3dMap',
       style: {
         version: 8,
-        sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
-          attribution: '&copy; OpenStreetMap-Mitwirkende' } },
+        sources: {
+          osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19,
+            attribution: '&copy; OpenStreetMap-Mitwirkende' },
+          sat: { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 14, attribution: SAT_ATTRIBUTION },
+        },
         // Dunkle Karte wie in 2D: Helligkeit umgekehrt, Farbton zurückgedreht, entsättigt
         layers: [
           { id: 'bg', type: 'background', paint: { 'background-color': '#0b0d10' } },
-          { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-brightness-min': 0.82, 'raster-brightness-max': 0,
+          { id: 'osm', type: 'raster', source: 'osm', layout: { visibility: v3d.sat ? 'none' : 'visible' },
+            paint: { 'raster-brightness-min': 0.82, 'raster-brightness-max': 0,
             'raster-hue-rotate': 180, 'raster-saturation': -0.65, 'raster-contrast': -0.08 } },
+          { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: v3d.sat ? 'visible' : 'none' },
+            paint: { 'raster-brightness-max': 0.85, 'raster-saturation': -0.1 } },
         ],
       },
       bounds, fitBoundsOptions: { padding: 70 },
-      maxPitch: 80, attributionControl: { compact: true },
+      maxPitch: 80, attributionControl: false,
     });
   } catch (_) {
     msg.textContent = t('Die 3D-Ansicht konnte nicht gestartet werden (Grafik/WebGL nicht verfügbar).');
     map3d = null; return;
   }
   map3d.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-left');
+  // Quellenangaben oben links unter den Zoom-Knöpfen – unten liegt die Bedienleiste
+  map3d.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-left');
   deck3d = new deck.MapboxOverlay({ interleaved: true, layers: layers3d() });
   map3d.addControl(deck3d);
   map3d.on('load', () => {
@@ -2068,6 +2084,7 @@ async function open3d() {
 }
 $('btn3d').onclick = () => { if ($('lb3d').classList.contains('show')) close3d(); else open3d(); };
 $('btn3dTerrain').onclick = () => { v3d.terrain = !v3d.terrain; applyTerrain3d(); };
+$('btn3dSat').onclick = () => { v3d.sat = !v3d.sat; applyTerrain3d(); };
 document.querySelectorAll('#lb3dBar [data-ex]').forEach(b => b.onclick = () => { v3d.ex = +b.dataset.ex; applyTerrain3d(); });
 // Die 2D-Karte darunter soll Maus und Mausrad der 3D-Ansicht nicht mitbekommen
 ['mousedown', 'mouseup', 'click', 'dblclick', 'wheel', 'touchstart', 'pointerdown', 'contextmenu'].forEach(ev =>
