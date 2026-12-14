@@ -93,6 +93,23 @@ public sealed class AirportDatabase : IAirportLookup
         return new AirportDatabase(list);
     }
 
+    /// <summary>Alle Flugplätze (ohne Hubschrauberlandeplätze) im Umkreis.</summary>
+    public IEnumerable<Airport> Within(double latitude, double longitude, double maxDistanceNm)
+    {
+        var (cy, cx) = Cell(latitude, longitude);
+        for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            int x = cx + dx;
+            if (x < -180) x += 360;
+            if (x >= 180) x -= 360;
+            if (!_grid.TryGetValue((cy + dy, x), out var list)) continue;
+            foreach (var a in list)
+                if (a.Type != "heliport" && Geo.DistanceNm(latitude, longitude, a.Latitude, a.Longitude) <= maxDistanceNm)
+                    yield return a;
+        }
+    }
+
     /// <summary>
     /// Nächster Flugplatz im Umkreis. Flughäfen haben Vorrang; Hubschrauberlandeplätze kommen nur,
     /// wenn im Umkreis kein Flughafen liegt (z. B. Kliniklandeplatz neben dem Rollweg).

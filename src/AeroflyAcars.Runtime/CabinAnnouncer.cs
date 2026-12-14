@@ -18,6 +18,8 @@ public sealed class CabinAnnouncer : IDisposable
     private readonly BlockingCollection<string> _queue = new();
     private readonly Thread? _thread;
     private Process? _current;
+    // Windows: Abbruch der laufenden Ansage (PlaySound läuft asynchron, der Thread wartet hierauf)
+    private readonly ManualResetEventSlim _stopSignal = new(false);
 
     public CabinAnnouncer()
     {
@@ -241,7 +243,7 @@ public sealed class CabinAnnouncer : IDisposable
         _current = null;
     }
 
-    private const uint SndSync = 0x0000, SndNoDefault = 0x0002, SndFilename = 0x00020000;
+    private const uint SndAsync = 0x0001, SndNoDefault = 0x0002, SndFilename = 0x00020000;
 
     [DllImport("winmm.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool PlaySound(string? pszSound, IntPtr hmod, uint fdwSound);
@@ -249,21 +251,78 @@ public sealed class CabinAnnouncer : IDisposable
     [DllImport("winmm.dll")]
     private static extern int waveOutSetVolume(IntPtr hwo, uint dwVolume);
 
-    private static void PlayWindows(string path)
+    /// <summary>
+    /// Windows: asynchron abspielen und so lange warten, wie die Datei dauert. Synchron (SND_SYNC) ließe sich eine
+    /// laufende Ansage nicht abbrechen – „Ansage stoppen“ und ein neuer Ansage-Knopf kämen erst danach an.
+    /// </summary>
+    private void PlayWindows(string path)
     {
+        _stopSignal.Reset();
+        double seconds = WavSeconds(path) ?? 600;   // ohne lesbaren Kopf: bis zum Stopp bzw. höchstens 10 min
         // Lautstärke nur für Flarelog (eigener Regler im Windows-Lautstärkemixer), links und rechts gleich.
         uint v = (uint)Math.Round(Math.Clamp(Volume, 0, 1) * 0xFFFF);
         try { waveOutSetVolume(IntPtr.Zero, v | (v << 16)); } catch (Exception) { /* dann eben Systemlautstärke */ }
-        PlaySound(path, IntPtr.Zero, SndSync | SndFilename | SndNoDefault);
-        // Danach wieder voll – die Landeansage (Sprachausgabe) läuft im selben Programm.
-        try { waveOutSetVolume(IntPtr.Zero, 0xFFFFFFFF); } catch (Exception) { }
+        try
+        {
+            if (!PlaySound(path, IntPtr.Zero, SndAsync | SndFilename | SndNoDefault)) return;
+            if (_stopSignal.Wait(TimeSpan.FromSeconds(seconds + 0.3))) PlaySound(null, IntPtr.Zero, 0);
+        }
+        finally
+        {
+            // Danach wieder voll – die Landeansage (Sprachausgabe) läuft im selben Programm.
+            try { waveOutSetVolume(IntPtr.Zero, 0xFFFFFFFF); } catch (Exception) { }
+        }
+    }
+
+    private static string Id(BinaryReader br) => System.Text.Encoding.ASCII.GetString(br.ReadBytes(4));
+
+    /// <summary>Länge einer WAV-Datei aus ihrem Kopf (Datenmenge ÷ Bytes pro Sekunde); null, wenn nicht lesbar.</summary>
+    public static double? WavSeconds(string path)
+    {
+        try
+        {
+            using var f = File.OpenRead(path);
+            using var br = new BinaryReader(f);
+            if (f.Length < 12 || Id(br) != "RIFF") return null;
+            br.ReadUInt32();
+            if (Id(br) != "WAVE") return null;
+            uint byteRate = 0;
+            while (f.Position + 8 <= f.Length)
+            {
+                var id = Id(br);
+                uint size = br.ReadUInt32();
+                if (id == "fmt " && size >= 12)
+                {
+                    long start = f.Position;
+                    br.ReadUInt16(); br.ReadUInt16(); br.ReadUInt32();
+                    byteRate = br.ReadUInt32();
+                    f.Position = start + size;
+                }
+                else if (id == "data")
+                {
+                    // Manche Programme schreiben 0 oder zu viel als Größe – dann den Rest der Datei nehmen.
+                    long data = size == 0 || f.Position + size > f.Length ? f.Length - f.Position : size;
+                    return byteRate > 0 ? data / (double)byteRate : null;
+                }
+                else f.Position += size;
+                if ((size & 1) == 1 && f.Position < f.Length) f.Position++;   // Chunks sind auf gerade Längen aufgefüllt
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or EndOfStreamException)
+        {
+            return null;
+        }
     }
 
     private void StopCurrent()
     {
         try
         {
-            if (OperatingSystem.IsWindows()) PlaySound(null, IntPtr.Zero, 0);
+            // Windows: nur das Signal setzen – der Ansage-Thread beendet den Ton selbst. Ein PlaySound-Aufruf von hier
+            // aus müsste warten, bis Windows den Ton freigibt (bei SND_SYNC bis zum Ende der Ansage), und würde den
+            // Aufrufer blockieren – beim Schließen des Fensters bis zu „Keine Rückmeldung“.
+            if (OperatingSystem.IsWindows()) _stopSignal.Set();
             else if (_current is { HasExited: false } p) p.Kill();
         }
         catch (Exception)

@@ -76,6 +76,8 @@ public sealed class AcarsEngine : IDisposable
     private string? _fleetInfo;
     private AeroflyConfig.SelectedAircraft? _aeroflyAircraft;
     private volatile RunwayDatabase? _runways;
+    // Gleitpfad-Anzeige im Anflug (hält die gewählte Bahn zwischen den Abfragen)
+    private readonly GlidePathMonitor _glide = new();
     private UpdateInfo? _update;
     private FlightAnalysis? _analysisCache;
     private int _analysisCacheCount = -1;
@@ -1796,9 +1798,15 @@ public sealed class AcarsEngine : IDisposable
                 ? progress.DistanceToGoNm / s.GroundSpeedKt * 60
                 : null;
 
+            // Gleitpfad: nur in der Luft, mit frischen Daten und während ein Flug läuft
+            bool airborne = tracker.Phase is FlightPhase.Climb or FlightPhase.Cruise or FlightPhase.Descent or FlightPhase.Approach
+                            && !tracker.IsFinished && connected && tracker.LastSample is not null;
+            var glide = _glide.Update(airborne ? tracker.LastSample : null, airborne, _airports.Database, _runways);
+
             return new
             {
                 connected,
+                glide,
                 paused = tracker.IsPaused,
                 source = _source,
                 phase = tracker.Phase.ToDisplay(),
